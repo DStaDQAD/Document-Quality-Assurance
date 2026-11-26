@@ -14,7 +14,7 @@ from typing import Dict, Optional
 
 _ITERATIONS = 200_000
 _SCHEME = "pbkdf2_sha256"
-MIN_LENGTH = 12
+MIN_LENGTH = 11
 
 
 def hash_password(password: str, iterations: int = _ITERATIONS) -> str:
@@ -47,7 +47,7 @@ def guest_users() -> Dict[str, str]:
 
 
 def password_problem(password: str) -> Optional[str]:
-    """What a guest password lacks (at least 12 characters, letters and digits), or None."""
+    """What a guest password lacks (at least 11 characters, letters and digits), or None."""
     if len(password) < MIN_LENGTH:
         return f"Password minimal {MIN_LENGTH} karakter."
     if not re.search(r"[A-Za-z]", password):

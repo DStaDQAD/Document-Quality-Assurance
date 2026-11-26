@@ -42,8 +42,8 @@ def test_guest_accounts_are_read_from_app_users_by_semicolon_or_line(monkeypatch
 
 
 def test_a_weak_password_is_named_for_what_it_lacks():
-    assert app_users.password_problem("Kunci2026abcd") is None
-    assert "12" in app_users.password_problem("Kunci2026")
+    assert app_users.password_problem("Kunci2026ab") is None
+    assert "11" in app_users.password_problem("Kunci2026a")
     assert "angka" in app_users.password_problem("KunciRahasiaSekali")
     assert "huruf" in app_users.password_problem("202620262026")
 
