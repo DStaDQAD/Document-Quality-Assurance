@@ -255,6 +255,14 @@ def _valid_session(cookie: str) -> bool:
     return _session_user(cookie) is not None
 
 
+def _account_of(request: Request) -> str:
+    """The login this request runs under, stored with a check in the History: "" without the
+    login gate."""
+    if request is None or not _auth_enabled():
+        return ""
+    return _session_user(request.cookies.get(SESSION_COOKIE, "")) or ""
+
+
 def _may_open_settings(user: Optional[str]) -> bool:
     """Pengaturan is the main account's: guests (APP_USERS) use every other page."""
     return not _auth_enabled() or _is_main_user(user)
@@ -606,6 +614,7 @@ async def _record_in_history(
     file_kind: str,
     mode: str,
     checker_name: str,
+    account: str,
     publication: str,
     excel_sources: List[Tuple[bytes, str, str]],
     reference_pdfs: List[Tuple[bytes, str]],
@@ -625,6 +634,7 @@ async def _record_in_history(
             filename=pdf_filename,
             file_kind=file_kind,
             checker_name=checker_name,
+            account=account,
             publication=publication,
             mode=mode,
             # One workbook is uploaded once per selected sheet; list each file once.
@@ -671,6 +681,7 @@ async def _run_paired_pipeline(
     check_charts: bool = True,
     checker_name: str = "",
     publication: str = "",
+    account: str = "",
 ) -> PairedVerificationResponse:
     """Run the full verification and return the merged fact + typo response.
 
@@ -685,8 +696,8 @@ async def _run_paired_pipeline(
     transcribed out of the PDF itself), "both", or "none" (neither). `reference_pdfs` are the
     other PDFs of the run, (bytes, filename) each: their tables are added to any mode as a
     fallback. `run_typo_check=False` skips the spelling/grammar pass and leaves typo_check null.
-    `checker_name` and `publication` are stored with the check in the history (see
-    _record_in_history).
+    `checker_name`, `publication` and `account` (the login) are stored with the check in the
+    history (see _record_in_history).
     """
     # Observe every stage event for timing, then forward to the real sink (if any). This
     # single recording callback is passed to both this function's _emit and verify_paired's
@@ -929,6 +940,7 @@ async def _run_paired_pipeline(
         file_kind="docx" if word is not None else "pdf",
         mode=mode,
         checker_name=checker_name,
+        account=account,
         publication=publication,
         excel_sources=excel_sources,
         reference_pdfs=reference_pdfs or [],
@@ -986,6 +998,7 @@ async def verify_paired_endpoint(
     ),
     checker_name: str = "",
     publication: str = "",
+    request: Request = None,
 ) -> PairedVerificationResponse:
     """Verify all quantitative claims in a PDF report against a pool of reference tables.
 
@@ -1025,7 +1038,7 @@ async def verify_paired_endpoint(
         return await _run_paired_pipeline(
             pdf_bytes, pdf_name, excel_sources, mode=mode, run_typo_check=run_typo_check,
             reference_pdfs=references, check_charts=check_charts, checker_name=checker_name,
-            publication=publication,
+            publication=publication, account=_account_of(request),
         )
     except Exception as exc:
         logger.exception("Paired verification failed")
@@ -1045,6 +1058,7 @@ async def verify_paired_stream_endpoint(
     ),
     checker_name: str = "",
     publication: str = "",
+    request: Request = None,
 ) -> StreamingResponse:
     """Same as /api/verify-paired, but streams progress while the pipeline runs.
 
@@ -1065,6 +1079,7 @@ async def verify_paired_stream_endpoint(
         pdf_file, excel_file, sheet_names, reference_pdf
     )
     _validate_mode(mode, excel_sources, references)
+    account = _account_of(request)
 
     async def event_stream() -> AsyncIterator[str]:
         queue: asyncio.Queue = asyncio.Queue()
@@ -1078,6 +1093,7 @@ async def verify_paired_stream_endpoint(
                     check_charts=check_charts,
                     checker_name=checker_name,
                     publication=publication,
+                    account=account,
                 )
             finally:
                 # Unblocks the drain loop below on success AND on failure; the exception
@@ -1240,6 +1256,7 @@ async def check_translation_endpoint(
     document: str = "laporan",
     checker_name: str = "",
     publication: str = "",
+    request: Request = None,
 ) -> TranslationCheckResponse:
     """Check the English version of one document against its Indonesian version: numbers one
     side prints and the other does not (code), and differences in meaning (LLM). Differences are
@@ -1271,7 +1288,7 @@ async def check_translation_endpoint(
     report.duration_s = round(time.monotonic() - started, 1)
     summary = TranslationCheckSummary(
         document=document, id_filename=id_name, en_filename=en_name, checker_name=checker_name,
-        publication=publication, n_number=report.n_number, n_meaning=report.n_meaning,
+        account=_account_of(request) or None, publication=publication, n_number=report.n_number, n_meaning=report.n_meaning,
         n_unchecked=report.n_unchecked, duration_s=report.duration_s)
     try:
         report.history_id = await asyncio.to_thread(
@@ -1345,6 +1362,10 @@ class _DocumentBody(_ByBody):
     shown: bool
 
 
+class _CheckerBody(_ByBody):
+    name: str
+
+
 class _UploadHintsBody(_ByBody):
     press: str = ""
     report: str = ""
@@ -1368,12 +1389,13 @@ def _settings_snapshot() -> dict:
     return {
         "publications": [{"key": key, **settings} for key, settings in team_settings.snapshot().items()],
         "notes_max_words": team_settings.NOTES_MAX_WORDS,
+        "checkers": team_settings.checkers(),
     }
 
 
 @app.get("/api/settings")
 async def get_settings_endpoint() -> JSONResponse:
-    """Every publication's visibility, built-in notes per section (the Catatan tab), the team's phrases and conventions, and known rows."""
+    """Every publication's visibility, built-in notes per section (the Catatan tab), the team's phrases and conventions, and known rows; and the team's checker list."""
     return JSONResponse(await _settings_call(_settings_snapshot))
 
 
@@ -1438,6 +1460,18 @@ async def put_upload_hints_endpoint(publication: str, body: _UploadHintsBody) ->
 async def put_document_endpoint(publication: str, slot: str, body: _DocumentBody) -> JSONResponse:
     """Show or hide one of the publication's documents (press, report, excel) on the upload card."""
     return JSONResponse(await _settings_call(team_settings.set_document, publication, slot, body.shown, body.by))
+
+
+@app.post("/api/settings/checkers")
+async def post_checker_endpoint(body: _CheckerBody) -> JSONResponse:
+    """Add a name to the team's checker list (the QA pages' "Pilih nama pemeriksa")."""
+    return JSONResponse(await _settings_call(team_settings.add_checker, body.name, body.by))
+
+
+@app.delete("/api/settings/checkers/{checker_id}")
+async def delete_checker_endpoint(checker_id: int, by: str = "") -> JSONResponse:
+    await _settings_call(team_settings.delete_checker, checker_id, by)
+    return JSONResponse({"ok": True})
 
 
 @app.post("/api/settings/{publication}/reset")

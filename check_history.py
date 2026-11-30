@@ -19,7 +19,7 @@ import uuid
 from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy import (
     Column, DateTime, Float, Integer, LargeBinary, MetaData, String, Table, Text,
@@ -35,6 +35,9 @@ LOCAL_DB_PATH = Path(__file__).parent / "history.db"
 # A History date filter means a day in Jakarta, where the team works.
 WIB = timezone(timedelta(hours=7))
 CHECKER_NAME_MAX_CHARS = 80
+# The login a check ran under (APP_USERNAME or an APP_USERS guest such as DSta_DSSR); None
+# without the login gate, and on every check saved before the column existed.
+ACCOUNT_MAX_CHARS = 64
 
 # The publication types the upload card offers (its "Jenis publikasi" radios use these values;
 # the UI holds the labels). A check run under "Umum" has no publication.
@@ -65,6 +68,7 @@ checks = Table(
     Column("tokens_in", Integer, nullable=False),
     Column("tokens_out", Integer, nullable=False),
     Column("result_gz", LargeBinary, nullable=False),  # gzipped PairedVerificationResponse JSON
+    Column("account", String(ACCOUNT_MAX_CHARS)),
 )
 # The list never needs the (large) result, so it never reads it.
 _SUMMARY_COLUMNS = [c for c in checks.columns if c.name != "result_gz"]
@@ -85,6 +89,7 @@ translation_checks = Table(
     Column("n_unchecked", Integer, nullable=False),
     Column("duration_s", Float, nullable=False),
     Column("result_gz", LargeBinary, nullable=False),  # gzipped TranslationCheckResponse JSON
+    Column("account", String(ACCOUNT_MAX_CHARS)),
 )
 _TRANSLATION_SUMMARY_COLUMNS = [c for c in translation_checks.columns if c.name != "result_gz"]
 
@@ -138,12 +143,14 @@ def _add_missing_columns(engine: Engine) -> None:
 
     Only nullable columns are ever added after the first release, so old rows simply read None.
     """
-    present = {c["name"] for c in inspect(engine).get_columns(checks.name)}
+    inspector = inspect(engine)
     with engine.begin() as conn:
-        for column in checks.columns:
-            if column.name not in present:
-                ddl_type = column.type.compile(dialect=engine.dialect)
-                conn.execute(text(f"ALTER TABLE {checks.name} ADD COLUMN {column.name} {ddl_type}"))
+        for table in (checks, translation_checks):
+            present = {c["name"] for c in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name not in present:
+                    ddl_type = column.type.compile(dialect=engine.dialect)
+                    conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {column.name} {ddl_type}"))
 
 
 def reset_engine() -> None:
@@ -167,6 +174,12 @@ def warn_if_ephemeral() -> None:
 def normalize_checker_name(raw: Optional[str]) -> Optional[str]:
     """Collapse whitespace and cap the length; a blank name is no name."""
     name = " ".join((raw or "").split())[:CHECKER_NAME_MAX_CHARS]
+    return name or None
+
+
+def normalize_account(raw: Optional[str]) -> Optional[str]:
+    """The login name as it was typed at sign-in, capped; a blank one is no account."""
+    name = (raw or "").strip()[:ACCOUNT_MAX_CHARS]
     return name or None
 
 
@@ -200,6 +213,7 @@ def save_check(summary: CheckSummary, result: Dict[str, Any]) -> str:
     check_id = str(uuid.uuid4())
     row = summary.model_dump(exclude={"id", "created_at"})
     row["checker_name"] = normalize_checker_name(row["checker_name"])
+    row["account"] = normalize_account(row["account"])
     row["publication"] = normalize_publication(row["publication"])
     row["excel_files"] = json.dumps(row["excel_files"], ensure_ascii=False)
     row["reference_files"] = json.dumps(row["reference_files"], ensure_ascii=False)
@@ -283,6 +297,7 @@ def save_translation_check(summary: TranslationCheckSummary, result: Dict[str, A
     check_id = str(uuid.uuid4())
     row = summary.model_dump(exclude={"id", "created_at"})
     row["checker_name"] = normalize_checker_name(row["checker_name"])
+    row["account"] = normalize_account(row["account"])
     row["publication"] = normalize_publication(row["publication"])
     with _get_engine().begin() as conn:
         conn.execute(translation_checks.insert().values(id=check_id, created_at=_now(), result_gz=_gz(result), **row))
@@ -320,10 +335,10 @@ def _table_of(kind: str) -> Table:
 def _facet_columns(table: Table) -> Dict[str, Column]:
     if table is checks:
         return {"filename": checks.c.filename, "publication": checks.c.publication,
-                "checker": checks.c.checker_name, "mode": checks.c.mode}
+                "checker": checks.c.checker_name, "account": checks.c.account, "mode": checks.c.mode}
     t = translation_checks
     return {"filename": t.c.en_filename, "publication": t.c.publication,
-            "checker": t.c.checker_name, "mode": t.c.document}
+            "checker": t.c.checker_name, "account": t.c.account, "mode": t.c.document}
 
 
 def _sort_key(table: Table, sort: str, publication_order: List[str]):
@@ -362,11 +377,27 @@ def _column_condition(table: Table, column: str, flt: HistoryColumnFilter):
     return not_(match) if flt.exclude else match
 
 
+def _result_condition(wanted: Set[str]):
+    """The Hasil filter: a check is kept when it is any of the ticked kinds (none ticked = all).
+    "mismatch": at least one Tidak Sesuai; "unverified": at least one Tidak Cukup Data;
+    "all_match": neither, every claim Sesuai."""
+    parts = []
+    if "mismatch" in wanted:
+        parts.append(checks.c.n_mismatch > 0)
+    if "unverified" in wanted:
+        parts.append(checks.c.n_unverified > 0)
+    if "all_match" in wanted:
+        parts.append(and_(checks.c.n_mismatch == 0, checks.c.n_unverified == 0))
+    return or_(*parts) if parts else None
+
+
 def _query_conditions(table: Table, query: HistoryQuery, skip_column: Optional[str] = None) -> list:
     text_columns = [checks.c.filename] if table is checks else [table.c.id_filename, table.c.en_filename]
     conditions = _filters(table, text_columns, query.q, None, query.date_from, query.date_to)
-    if query.mismatch_only and table is checks:
-        conditions.append(checks.c.n_mismatch > 0)
+    if table is checks:
+        result = _result_condition(set(query.results) | ({"mismatch"} if query.mismatch_only else set()))
+        if result is not None:
+            conditions.append(result)
     for column, flt in query.columns.items():
         if column != skip_column:
             conditions.append(_column_condition(table, column, flt))

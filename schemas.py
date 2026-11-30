@@ -311,6 +311,7 @@ class CheckSummary(BaseModel):
     filename: str
     file_kind: Literal["pdf", "docx"]
     checker_name: Optional[str] = None
+    account: Optional[str] = None           # the login the check ran under; None before it was kept
     publication: Optional[str] = None       # a check_history.PUBLICATIONS key; None = "Umum"
     mode: str
     excel_files: List[str] = Field(default_factory=list)
@@ -336,8 +337,12 @@ class CheckHistoryListResponse(BaseModel):
 
 # The History columns a filter can tick values of. "day" is a WIB date (YYYY-MM-DD); "" stands
 # for "no value": a check without a publication ("Umum") or without a checker's name.
-HistoryFacetColumn = Literal["day", "filename", "publication", "checker", "mode"]
-HistorySortColumn = Literal["created_at", "filename", "publication", "checker", "mode", "result", "duration"]
+HistoryFacetColumn = Literal["day", "filename", "publication", "checker", "account", "mode"]
+HistorySortColumn = Literal["created_at", "filename", "publication", "checker", "account", "mode", "result",
+                            "duration"]
+# The Hasil filter's kinds (Verifikasi only), any of which keeps a check: at least one Tidak
+# Sesuai, at least one Tidak Cukup Data, or every claim Sesuai.
+HistoryResultKind = Literal["mismatch", "unverified", "all_match"]
 
 
 class HistoryColumnFilter(BaseModel):
@@ -353,7 +358,8 @@ class HistoryQuery(BaseModel):
     q: str = ""
     date_from: Optional[date] = None   # whole WIB days, both included
     date_to: Optional[date] = None
-    mismatch_only: bool = False        # Verifikasi only: at least one Tidak Sesuai
+    mismatch_only: bool = False        # Verifikasi only: at least one Tidak Sesuai (= results ["mismatch"])
+    results: List[HistoryResultKind] = Field(default_factory=list, max_length=3)  # none = every result
     columns: Dict[HistoryFacetColumn, HistoryColumnFilter] = Field(default_factory=dict)
     sort: HistorySortColumn = "created_at"
     descending: bool = True
@@ -428,6 +434,7 @@ class TranslationCheckSummary(BaseModel):
     id_filename: str
     en_filename: str
     checker_name: Optional[str] = None
+    account: Optional[str] = None
     publication: Optional[str] = None
     n_number: int = 0
     n_meaning: int = 0

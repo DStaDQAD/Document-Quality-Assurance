@@ -395,3 +395,57 @@ def test_sorting_by_publication_follows_the_label_order_the_ui_sends(clock):
     by_label = _q(sort="publication", descending=False, publication_order=["skdu", "sk", ""])
     assert _names(by_label) == ["skdu.docx", "sk.docx", "umum.docx"]
     assert _names(_q(sort="publication", publication_order=["skdu", "sk", ""])) == ["umum.docx", "sk.docx", "skdu.docx"]
+
+
+# --- account (the login a check ran under) and the Hasil filter -----------------------------------
+
+def test_the_account_is_stored_with_both_kinds_and_blank_becomes_none(clock):
+    _save("a.docx", account=" DSta_DSSR ")
+    _save("b.docx", account="")
+    _tsave("c_EN.docx", account="DSta_DANP")
+
+    assert [i.account for i in check_history.list_checks()[0]] == [None, "DSta_DSSR"]
+    assert check_history.list_translation_checks()[0][0].account == "DSta_DANP"
+
+
+def test_the_account_column_filters_sorts_and_lists_its_values(clock):
+    _save("a.docx", account="DSta_DQAD")
+    _save("b.docx", account="DSta_DSSR")
+    _save("c.docx")
+
+    assert _names(_q(columns={"account": {"values": ["DSta_DSSR", ""]}})) == ["c.docx", "b.docx"]
+    assert _names(_q(sort="account", descending=False)) == ["c.docx", "a.docx", "b.docx"]
+    assert check_history.history_facet("paired", _q(), "account") == [("", 1), ("DSta_DQAD", 1), ("DSta_DSSR", 1)]
+
+
+def test_the_result_filter_keeps_any_ticked_kind(clock):
+    _save("ts.docx", n_mismatch=1, n_unverified=0)
+    _save("tcd.docx", n_mismatch=0, n_unverified=2)
+    _save("both.docx", n_mismatch=1, n_unverified=1)
+    _save("clean.docx", n_match=5)
+
+    assert _names(_q(results=["mismatch"])) == ["both.docx", "ts.docx"]
+    assert _names(_q(results=["unverified"])) == ["both.docx", "tcd.docx"]
+    assert _names(_q(results=["all_match"])) == ["clean.docx"]
+    assert _names(_q(results=["all_match", "mismatch"])) == ["clean.docx", "both.docx", "ts.docx"]
+    assert _names(_q(results=[])) == ["clean.docx", "both.docx", "tcd.docx", "ts.docx"]
+    # The old flag still means "at least one Tidak Sesuai".
+    assert _names(_q(mismatch_only=True)) == ["both.docx", "ts.docx"]
+
+
+def test_tables_created_before_the_account_existed_get_the_column(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'old.db').as_posix()}"
+    engine = create_engine(url)
+    check_history._metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE checks DROP COLUMN account"))
+        conn.execute(text("ALTER TABLE translation_checks DROP COLUMN account"))
+    engine.dispose()
+    monkeypatch.setenv("HISTORY_DATABASE_URL", url)
+    check_history.reset_engine()
+
+    _save("lama.pdf", account="DSta_DSMF")
+    _tsave("lama_EN.docx", account="DSta_DSMF")
+
+    assert check_history.list_checks()[0][0].account == "DSta_DSMF"
+    assert check_history.list_translation_checks()[0][0].account == "DSta_DSMF"

@@ -119,3 +119,32 @@ def test_guests_alone_do_not_turn_the_login_on(monkeypatch):
     monkeypatch.setenv("APP_USERS", f"{GUEST}:{app_users.hash_password(GUEST_PASS)}")
 
     assert TestClient(main.app).get("/api/auth-status").json()["auth_required"] is False
+
+
+def test_a_guest_cannot_change_the_checker_list(monkeypatch):
+    _enable(monkeypatch)
+    client = TestClient(main.app)
+    _login(client, GUEST, GUEST_PASS)
+
+    assert client.post("/api/settings/checkers", json={"name": "Budi", "by": "Budi"}).status_code == 403
+    assert client.delete("/api/settings/checkers/1").status_code == 403
+    assert client.get("/api/settings").json()["checkers"]
+
+
+def test_a_check_is_stored_with_the_account_it_ran_under(monkeypatch):
+    # The History's Akun column: the login, whichever checker name was picked.
+    _enable(monkeypatch)
+    seen = {}
+
+    async def pipeline(*args, **kwargs):
+        seen.update(kwargs)
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(main, "_run_paired_pipeline", pipeline)
+    files = {"pdf_file": ("laporan.pdf", b"%PDF-1.4 fake", "application/pdf"),
+             "excel_file": ("TABEL1_1.xls", b"xls", "application/vnd.ms-excel")}
+    for user, password in ((GUEST, GUEST_PASS), (ADMIN, ADMIN_PASS)):
+        client = TestClient(main.app)
+        _login(client, user, password)
+        client.post("/api/verify-paired", files=files)
+        assert seen["account"] == user

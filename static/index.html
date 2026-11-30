@@ -214,6 +214,17 @@ select { cursor: pointer; }
   padding: 0 10px; color: var(--text-400);
 }
 .checker-field:focus-within { border-color: var(--blue-400); }
+/* "Ubah daftar nama" beside the name field takes over its push to the left of the footer. */
+.checker-field:has(+ .checker-manage:not([hidden])) { margin-right: 0; }
+.checker-manage {
+  margin-right: auto; display: inline-flex; align-items: center; gap: 4px;
+  border: none; background: none; padding: 4px 2px; cursor: pointer;
+  font-family: inherit; font-size: 12px; font-weight: 600; color: var(--blue-600);
+}
+.checker-manage[hidden] { display: none; }
+.checker-manage .material-symbols-outlined { font-size: 15px; }
+.checker-manage:hover { text-decoration: underline; text-underline-offset: 3px; }
+.checker-manage:focus-visible { outline: 2px solid var(--blue-400); outline-offset: 2px; border-radius: var(--r); }
 .checker-field .material-symbols-outlined { font-size: 16px; }
 .checker-field input {
   border: none; outline: none; background: transparent; font-family: inherit;
@@ -250,7 +261,7 @@ table.history-table td { white-space: normal; vertical-align: top; line-height: 
 .history-row { cursor: pointer; }
 .history-row:focus { outline: 2px solid var(--blue-400); outline-offset: -2px; }
 table.history-table td.history-when, table.history-table td.history-counts,
-table.history-table td.history-duration { white-space: nowrap; }
+table.history-table td.history-duration, table.history-table td.history-account { white-space: nowrap; }
 .history-time { display: block; font-size: 11px; color: var(--text-400); }
 .history-file { min-width: 180px; }
 .history-file span {
@@ -290,9 +301,32 @@ table.history-table td.history-duration { white-space: nowrap; }
   padding: 6px 8px; font-size: 12px; color: var(--text-900);
 }
 .history-dates input:focus { outline: none; border-color: var(--blue-500); background: var(--white); }
-.history-flag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-500); cursor: pointer; }
-.history-flag[hidden] { display: none; }
-.history-count { margin-left: auto; font-size: 12px; color: var(--text-400); white-space: nowrap; }
+/* The Hasil filter: a button like the dropdowns beside it, opening three checkboxes. */
+.history-result { position: relative; }
+.history-result[hidden] { display: none; }
+.history-result-btn {
+  display: inline-flex; align-items: center; gap: 2px; max-width: 280px;
+  background: var(--page-bg); border: 1px solid var(--border); border-radius: var(--r);
+  padding: 6px 6px 6px 10px; font-family: inherit; font-size: 12px; color: var(--text-900); cursor: pointer;
+}
+.history-result-btn #history-result-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-result-btn .material-symbols-outlined { font-size: 18px; color: var(--text-400); }
+.history-result-btn:hover, .history-result-btn[aria-expanded="true"] { border-color: var(--blue-400); }
+.history-result-btn:focus-visible { outline: 2px solid var(--blue-400); outline-offset: 1px; }
+.history-result-btn.is-filtered { border-color: var(--blue-500); color: var(--blue-600); }
+.history-result-menu {
+  position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; min-width: 220px; padding: 6px;
+  background: var(--white); border: 1px solid var(--border-dark); border-radius: var(--r-lg);
+  box-shadow: 0 10px 28px rgba(11, 31, 58, 0.18); font-size: 13px; color: var(--text-900);
+}
+.history-result-menu[hidden] { display: none; }
+.history-result-menu .pop-flag { padding: 5px 6px; border-radius: var(--r); }
+.history-result-menu .pop-flag:hover { background: var(--blue-50); }
+.history-result-menu .pop-all { padding-bottom: 7px; margin-bottom: 3px; }
+.history-summary { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
+.history-count { font-size: 12px; color: var(--text-400); white-space: nowrap; }
+.history-filters .history-legend { padding-left: 10px; border-left: 1px solid var(--border); }
+.history-legend[hidden] { display: none; }
 .history-clear {
   border: none; background: none; padding: 0; cursor: pointer;
   color: var(--blue-600); font-family: inherit; font-size: 12px; font-weight: 600;
@@ -429,6 +463,9 @@ table.history-table th.history-th { padding: 0; }
 .settings-who.is-missing .checker-field,
 .checker-field.is-missing { border-color: var(--red-700); box-shadow: 0 0 0 3px var(--red-100); }
 .pub-list { list-style: none; margin: 0; padding: 6px; }
+.pub-list-head { border-top: 1px solid var(--border); }
+.checker-list td.meta { width: 1%; white-space: nowrap; text-align: right; }
+.checker-search { margin-bottom: 12px; max-width: 360px; }
 .pub-item {
   display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: var(--r);
   cursor: pointer; transition: background 0.15s;
@@ -1292,14 +1329,14 @@ body.auth-locked .app {
   </div>
 
   <nav class="sidebar-nav">
-    <div class="nav-section-label">Pengecekan</div>
-    <button type="button" class="nav-item active-nav" data-tab="paired" title="Quality Assurance">
+    <div class="nav-section-label">Quality Assurance</div>
+    <button type="button" class="nav-item active-nav" data-tab="paired" title="QA Konsistensi Publikasi">
       <span class="material-symbols-outlined">compare_arrows</span>
-      <span class="nav-text">Quality Assurance</span>
+      <span class="nav-text">QA Konsistensi Publikasi</span>
     </button>
-    <button type="button" class="nav-item inactive-nav" data-tab="translation" title="Cek Terjemahan">
+    <button type="button" class="nav-item inactive-nav" data-tab="translation" title="QA Terjemahan">
       <span class="material-symbols-outlined">translate</span>
-      <span class="nav-text">Cek Terjemahan</span>
+      <span class="nav-text">QA Terjemahan</span>
     </button>
     <button type="button" class="nav-item inactive-nav" data-tab="history" title="History">
       <span class="material-symbols-outlined">history</span>
@@ -1336,7 +1373,7 @@ body.auth-locked .app {
 <!-- ═══ MAIN ═══ -->
 <div class="main">
   <header class="topbar">
-    <h1 class="topbar-title" id="header-title">Quality Assurance</h1>
+    <h1 class="topbar-title" id="header-title">QA Konsistensi Publikasi</h1>
   </header>
 
   <main class="content">
@@ -1351,9 +1388,9 @@ body.auth-locked .app {
                    publication has none, press: false), plus a Laporan when it has one. The options are built from
                    PUBLICATIONS in the script; nothing is chosen on load. -->
               <fieldset class="rules" id="publication-types">
-                <legend class="upload-label section-title">Jenis publikasi</legend>
-                <select id="publication-select" aria-label="Jenis publikasi">
-                  <option value="" disabled selected>Pilih jenis publikasi…</option>
+                <legend class="upload-label section-title">Publikasi</legend>
+                <select id="publication-select" aria-label="Publikasi">
+                  <option value="" disabled selected>Pilih publikasi…</option>
                 </select>
               </fieldset>
               <h2 class="upload-label section-title upload-heading" id="upload-heading">Upload</h2>
@@ -1378,7 +1415,7 @@ body.auth-locked .app {
               <details class="rules-details" id="rules-details">
                 <summary class="upload-label section-title" id="check-rules-legend">Aturan pemeriksaan</summary>
               <fieldset class="rules" id="check-rules" aria-labelledby="check-rules-legend">
-                <div class="rules-note" id="rules-fixed-note">Pilih jenis publikasi untuk melihat aturannya.</div>
+                <div class="rules-note" id="rules-fixed-note">Pilih publikasi untuk melihat aturannya.</div>
                 <div class="rules-grid">
                   <label class="rule-check">
                     <input type="checkbox" id="rule-intra" checked>
@@ -1424,6 +1461,8 @@ body.auth-locked .app {
                 <input type="text" id="checker-name" maxlength="80" autocomplete="off"
                        list="checker-names" placeholder="Pilih nama pemeriksa" aria-required="true">
               </label>
+              <button type="button" class="checker-manage" data-manage-checkers title="Tambah atau hapus nama di Settings">
+                <span class="material-symbols-outlined">edit</span>Ubah daftar nama</button>
               <button type="button" class="cancel-btn" id="cancel-btn" hidden>
                 <span class="material-symbols-outlined">close</span>
                 Batalkan
@@ -1446,9 +1485,9 @@ body.auth-locked .app {
         <div class="card tr-form">
           <div class="card-header">
             <fieldset class="rules">
-              <legend class="upload-label section-title">Jenis publikasi</legend>
-              <select id="tr-publication" aria-label="Jenis publikasi">
-                <option value="" disabled selected>Pilih jenis publikasi…</option>
+              <legend class="upload-label section-title">Publikasi</legend>
+              <select id="tr-publication" aria-label="Publikasi">
+                <option value="" disabled selected>Pilih publikasi…</option>
               </select>
             </fieldset>
             <h2 class="upload-label section-title upload-heading" id="tr-upload-heading">Upload</h2>
@@ -1479,6 +1518,8 @@ body.auth-locked .app {
               <input type="text" id="tr-checker-name" maxlength="80" autocomplete="off"
                      list="checker-names" placeholder="Pilih nama pemeriksa" aria-required="true">
             </label>
+            <button type="button" class="checker-manage" data-manage-checkers title="Tambah atau hapus nama di Settings">
+              <span class="material-symbols-outlined">edit</span>Ubah daftar nama</button>
             <button type="button" class="run-btn" id="tr-run">
               <span class="material-symbols-outlined">translate</span>
               Cek
@@ -1494,15 +1535,13 @@ body.auth-locked .app {
     <div class="panel" id="panel-history">
       <div class="card">
         <div class="history-kinds" id="history-kind" role="tablist" aria-label="Jenis pengecekan">
-          <button type="button" role="tab" class="settings-tab active" data-kind="paired" aria-selected="true">Quality Assurance</button>
-          <button type="button" role="tab" class="settings-tab" data-kind="translation" aria-selected="false">Cek Terjemahan</button>
+          <button type="button" role="tab" class="settings-tab active" data-kind="paired" aria-selected="true">QA Konsistensi Publikasi</button>
+          <button type="button" role="tab" class="settings-tab" data-kind="translation" aria-selected="false">QA Terjemahan</button>
         </div>
         <div class="card-header history-toolbar">
           <span class="material-symbols-outlined">search</span>
           <input type="search" id="history-search" placeholder="Cari nama dokumen atau pemeriksa"
                  aria-label="Cari di History menurut nama dokumen atau pemeriksa">
-          <span class="history-legend" id="history-legend" aria-hidden="true">Hasil: <span class="is-match">✓ Sesuai</span> ·
-            <span class="is-mismatch">✗ Tidak Sesuai</span> · <span class="is-unverified">? Tidak Cukup Data</span></span>
         </div>
         <div class="history-filters">
           <select id="history-publication" aria-label="Filter publikasi">
@@ -1520,10 +1559,21 @@ body.auth-locked .app {
             <span aria-hidden="true">–</span>
             <input type="date" id="history-to" aria-label="Sampai tanggal">
           </span>
-          <label class="history-flag" id="history-flag">
-            <input type="checkbox" id="history-mismatch"> Ada Tidak Sesuai
-          </label>
-          <span class="history-count" id="history-count" aria-live="polite"></span>
+          <!-- Hasil: any mix of the three kinds; none ticked is "Semua hasil" (historyFilter.results). -->
+          <div class="history-result" id="history-flag">
+            <button type="button" class="history-result-btn" id="history-result-btn" aria-haspopup="true"
+                    aria-expanded="false" aria-controls="history-result-menu" aria-label="Filter hasil">
+              <span id="history-result-text">Semua hasil</span>
+              <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+            </button>
+            <div class="history-result-menu" id="history-result-menu" role="group" aria-label="Tampilkan hasil" hidden></div>
+          </div>
+          <!-- The count and the legend stay together on the right, wrapping as one. -->
+          <span class="history-summary">
+            <span class="history-count" id="history-count" aria-live="polite"></span>
+            <span class="history-legend" id="history-legend" aria-hidden="true">Hasil: <span class="is-match">✓ Sesuai</span> ·
+              <span class="is-mismatch">✗ Tidak Sesuai</span> · <span class="is-unverified">? Tidak Cukup Data</span></span>
+          </span>
         </div>
         <div class="error-banner history-busy" id="history-busy" hidden></div>
         <div id="history-list"></div>
@@ -1544,13 +1594,15 @@ body.auth-locked .app {
                    list="checker-names" placeholder="Pilih nama Anda" aria-required="true">
           </label>
           <span id="settings-who-help"></span>
-          <!-- The team's checkers, for all three name fields (CHECKERS in the script). -->
+          <!-- The team's checkers, for all three name fields (CHECKERS in the script, from /api/settings). -->
           <datalist id="checker-names"></datalist>
         </div>
         <div class="error-banner" id="settings-error" hidden></div>
         <div class="settings-layout">
           <div class="card">
-            <div class="card-header"><span class="form-label" style="margin:0">Publikasi</span></div>
+            <div class="card-header"><span class="form-label" style="margin:0">Tim</span></div>
+            <ul class="pub-list" id="team-list" aria-label="Tim"></ul>
+            <div class="card-header pub-list-head"><span class="form-label" style="margin:0">Publikasi</span></div>
             <ul class="pub-list" id="pub-list" aria-label="Publikasi">
               <li class="settings-skeleton"><span></span><span></span><span></span></li>
             </ul>
@@ -1630,7 +1682,7 @@ body.auth-locked .app {
     if (n.matches(".material-symbols-outlined")) n.setAttribute("aria-hidden", "true"); else hideIconNames(n);
   }))).observe(document.body, { childList: true, subtree: true });
 
-  const PANEL_TITLES = { paired: "Quality Assurance", translation: "Cek Terjemahan", history: "History", settings: "Settings", data: "Lihat Data" };
+  const PANEL_TITLES = { paired: "QA Konsistensi Publikasi", translation: "QA Terjemahan", history: "History", settings: "Settings", data: "Lihat Data" };
 
   // Also called from code (opening a history entry, its back button), not only from the nav.
   // A guest account (APP_USERS) has no Pengaturan: its menu item is hidden (applyAccount) and the
@@ -2156,7 +2208,7 @@ body.auth-locked .app {
     document.getElementById("check-rules-legend").textContent =
       pub ? `Aturan untuk ${pub.label}` : "Aturan pemeriksaan";
     document.getElementById("rules-fixed-note").textContent = !pub
-      ? "Pilih jenis publikasi untuk melihat aturannya."
+      ? "Pilih publikasi untuk melihat aturannya."
       : rulesOf(currentPublication()).includes("charts")
         ? "Ditetapkan untuk publikasi ini. Tabel di dokumen boleh dinyalakan, cek grafik boleh dimatikan."
         : "Ditetapkan untuk publikasi ini. Tabel di dokumen boleh dinyalakan.";
@@ -2804,31 +2856,27 @@ body.auth-locked .app {
   // log spell each person one way, and no check runs without one. The name is remembered per
   // browser so it is picked once. Storage can be unavailable (private window, blocked site data);
   // that must never break the form.
-  const CHECKERS = [
-    "Agatha Yosephine Situmorang", "Aditya Wisnugraha Sugiyarto", "Akhmad Zacky Nugraha",
-    "Ais Nisa Maruntum", "Ahmad Rasyid Fadlilah Putera A", "Anggraini Widjanarti", "Arma Paramita",
-    "Asep B.Muhtar", "Berry A Harahap", "Candra Puspita Dewi", "Bartiana Sari",
-    "Binapri Vindy Turningtias", "Citra Mufidah Lestari", "Cendani Tri Meilani", "Diah Indira",
-    "Detasya Avri Magfira", "Desthy V.B. Sianipar", "Dwi Cahyo Ardianto", "Fathaliati Zikri Musev Putri",
-    "Farhan Hafizh", "Felicia Erinna Puspitaningtyas", "Firman Riyudha", "Fiona Rebecca Hutagaol",
-    "Hendro Binsar Sirait", "Ian Adicahya", "Insan Istafada", "Habibulloh Adi Negoro",
-    "Hanif Galih Pratama", "Linda Nurliana P.", "Lisbandiah Nurmalasari", "M. Rafid Farhan",
-    "Luthfi Ardiansyah", "Marlina Novita Uligoma", "Muhammad Azkaenza", "Mohammad Khoyrul Hidayat",
-    "Minda Putri Dwinanda", "Netha Aliffia", "Novia Nafisah", "Novita Suzanna", "Nur Isfandiarie Puteri",
-    "Nur Fikriyah Dzakiyah", "Putri Nurul Khasanah", "Oktefvia Aruda Lisjana",
-    "Putra Ramadhan Heru Hermawan", "Raesha Br Sebayang", "Retno Andrini", "Retno Wulan Sari",
-    "Rizqa Fatika Fajrianti", "Shafa Fathinah Salma", "Siti Rahmawati", "She Asa Handarzeni",
-    "Siti Selvina", "Sri Pujilestari", "Syafrida Amelia Lubis", "Sony Panji Wicaksono", "Tiar Triyana",
-    "Vita Rosiana Dewi", "Larasati P. Ratusinkaya", "Rio Khasananda", "Ari Susanto",
-    "Inayatus Sholikhah", "Mutiara Shofa Amatullah", "Natasha Sonia Adityarini", "Ivan Jehuda Angi",
-    "Dita Normalaksana Putri",
-  ].sort((a, b) => a.localeCompare(b, "id", { sensitivity: "base" }));
-  document.getElementById("checker-names").innerHTML =
-    CHECKERS.map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
+  // The team's checkers, from /api/settings (Pengaturan → Nama pemeriksa, where the team edits it).
+  // null until it arrives: meanwhile, or if it never does, a typed name is taken as it is, so a
+  // settings outage never stops a check.
+  let CHECKERS = null;
+  function setCheckers(list) {
+    CHECKERS = (list || []).map((c) => c.name)
+      .sort((a, b) => a.localeCompare(b, "id", { sensitivity: "base" }));
+    document.getElementById("checker-names").innerHTML =
+      CHECKERS.map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
+    // The name remembered in this browser fills the fields still empty once the list is known.
+    const remembered = rememberedChecker();
+    [checkerNameEl, trCheckerEl, settingsNameEl].forEach((el) => {
+      if (remembered && !el.value.trim()) el.value = remembered;
+    });
+  }
 
   // The listed name a typed one stands for, whatever its case and spacing; "" for any other text.
   function listedChecker(value) {
-    const wanted = (value || "").trim().replace(/\s+/g, " ").toLowerCase();
+    const typed = (value || "").trim().replace(/\s+/g, " ");
+    if (CHECKERS === null) return typed;
+    const wanted = typed.toLowerCase();
     return CHECKERS.find((name) => name.toLowerCase() === wanted) || "";
   }
 
@@ -2882,7 +2930,10 @@ body.auth-locked .app {
   let historyQuery = "";
   // The filters under the search, sent to the server so "Muat lagi" pages through the matches.
   // Dates are YYYY-MM-DD days in WIB; "" leaves that end open.
-  const historyFilter = { from: "", to: "", mismatch: false };
+  // results: the Hasil kinds ticked (Verifikasi only), any of which keeps a check; [] = every result.
+  const historyFilter = { from: "", to: "", results: [] };
+  const RESULT_KINDS = [["mismatch", "Ada Tidak Sesuai"], ["unverified", "Ada Tidak Cukup Data"],
+                        ["all_match", "Semua Sesuai"]];
   // The ▾ on each column: per column the ticked values, or the unticked ones with exclude (see
   // schemas.HistoryColumnFilter). The publication dropdown above edits the same entry.
   let historyColumns = {};
@@ -2943,8 +2994,14 @@ body.auth-locked .app {
     return `<td class="history-file" title="${escapeHtml(name)}"><span>${escapeHtml(name)}</span></td>`;
   }
 
+  // The login the check ran under; checks saved before it was kept show a dash.
+  function historyAccount(item) {
+    return `<td class="history-account">${item.account ? escapeHtml(item.account) : `<span class="muted-text">—</span>`}</td>`;
+  }
+
   function renderHistoryRow(item, idx) {
     const who = item.checker_name ? escapeHtml(item.checker_name) : `<span class="muted-text">—</span>`;
+    const account = historyAccount(item);
     const pub = item.publication
       ? escapeHtml(publicationLabel(item.publication))
       : `<span class="muted-text">Umum</span>`;
@@ -2953,6 +3010,7 @@ body.auth-locked .app {
       ${historyFile(item.filename)}
       <td class="history-pub">${pub}</td>
       <td>${who}</td>
+      ${account}
       <td>${escapeHtml(MODE_LABELS[item.mode] || item.mode)}</td>
       <td class="history-counts">
         <span class="is-match" title="Sesuai">✓ ${item.n_match}</span>
@@ -2997,7 +3055,7 @@ body.auth-locked .app {
     // A filter that keeps nothing still shows the header, so its ▾ can undo it.
     const rows = historyItems.length
       ? historyItems.map(translation ? renderTranslationRow : renderHistoryRow).join("")
-      : `<tr><td colspan="8" class="muted-text history-empty">Tidak ada pengecekan yang cocok.</td></tr>`;
+      : `<tr><td colspan="9" class="muted-text history-empty">Tidak ada pengecekan yang cocok.</td></tr>`;
     listEl.innerHTML = `<div class="history-table-wrap"><table class="data-table history-table">
       <thead><tr>${historyHeader()}<th><span class="sr-only">Buka</span></th></tr></thead>
       <tbody>${rows}</tbody>
@@ -3014,7 +3072,7 @@ body.auth-locked .app {
       .sort((a, b) => publicationLabel(a).localeCompare(publicationLabel(b), "id"));
     return {
       q: historyQuery, date_from: historyFilter.from || null, date_to: historyFilter.to || null,
-      mismatch_only: historyFilter.mismatch && historyKind === "paired",
+      results: historyKind === "paired" ? historyFilter.results : [],
       columns: historyColumns, sort: historySort.by, descending: historySort.desc,
       publication_order: order,
     };
@@ -3030,6 +3088,7 @@ body.auth-locked .app {
       { key: "filename", sort: "filename", label: "Dokumen", facet: true, order: az },
       { key: "publication", sort: "publication", label: "Publikasi", facet: true, order: az },
       { key: "checker", sort: "checker", label: "Pemeriksa", facet: true, order: az },
+      { key: "account", sort: "account", label: "Akun", facet: true, order: az },
       { key: "mode", sort: "mode", label: tr ? "Jenis" : "Mode", facet: true, order: az },
       { key: "result", sort: "result", label: tr ? "Temuan" : "Hasil",
         order: tr ? ["Temuan paling sedikit", "Temuan paling banyak"]
@@ -3039,10 +3098,10 @@ body.auth-locked .app {
   }
 
   // Whether anything narrows the list by this column: its ticks, or the filter above it that
-  // means the same (the period for Waktu, "Ada Tidak Sesuai" for Hasil).
+  // means the same (the period for Waktu, the Hasil filter for Hasil).
   function historyColumnActive(key) {
     if (key === "day") return Boolean(historyColumns.day || historyFilter.from || historyFilter.to);
-    if (key === "result") return historyFilter.mismatch && historyKind === "paired";
+    if (key === "result") return historyFilter.results.length > 0 && historyKind === "paired";
     return Boolean(historyColumns[key]);
   }
 
@@ -3066,6 +3125,7 @@ body.auth-locked .app {
   function facetLabel(key, value) {
     if (key === "publication") return publicationLabel(value);
     if (key === "checker") return value || "(tanpa nama)";
+    if (key === "account") return value || "(tidak tercatat)";
     if (key === "mode") {
       return (historyKind === "translation" ? TRANSLATION_DOCUMENTS[value] : MODE_LABELS[value]) || value;
     }
@@ -3159,10 +3219,7 @@ body.auth-locked .app {
         <input type="search" class="pop-search" placeholder="Cari…" aria-label="Cari nilai ${escapeHtml(def.label)}">
         <div class="pop-list" role="group" aria-label="Nilai ${escapeHtml(def.label)}"></div>
       </div>` : "";
-    const flag = key === "result" && historyKind === "paired" ? `<div class="pop-body">
-        <label class="pop-flag"><input type="checkbox" data-mismatch${historyFilter.mismatch ? " checked" : ""}>
-          Hanya yang ada Tidak Sesuai</label>
-      </div>` : "";
+    const flag = key === "result" && historyKind === "paired" ? `<div class="pop-body">${resultBoxes()}</div>` : "";
     const clear = historyColumnActive(key)
       ? `<button type="button" class="pop-btn pop-clear" data-act="clear">Hapus filter</button>` : "";
     const buttons = def.facet
@@ -3261,8 +3318,7 @@ body.auth-locked .app {
       delete historyColumns.day;
       setHistoryPeriod("");
     } else if (key === "result") {
-      historyFilter.mismatch = false;
-      document.getElementById("history-mismatch").checked = false;
+      setResultKinds([]);
     } else {
       delete historyColumns[key];
     }
@@ -3276,9 +3332,8 @@ body.auth-locked .app {
 
   historyPop.addEventListener("change", (e) => {
     const t = e.target;
-    if (t.matches("[data-mismatch]")) {
-      historyFilter.mismatch = t.checked;
-      document.getElementById("history-mismatch").checked = t.checked;
+    if (t.matches("[data-result]")) {
+      setResultKinds(tickedResultKinds(t));
       rerunHistory();
       return;
     }
@@ -3352,6 +3407,7 @@ body.auth-locked .app {
 
   function renderTranslationRow(item, idx) {
     const who = item.checker_name ? escapeHtml(item.checker_name) : `<span class="muted-text">—</span>`;
+    const account = historyAccount(item);
     const pub = item.publication
       ? escapeHtml(publicationLabel(item.publication))
       : `<span class="muted-text">Umum</span>`;
@@ -3360,6 +3416,7 @@ body.auth-locked .app {
       ${historyFile(item.en_filename)}
       <td class="history-pub">${pub}</td>
       <td>${who}</td>
+      ${account}
       <td>${escapeHtml(TRANSLATION_DOCUMENTS[item.document] || item.document)}</td>
       <td class="history-counts">angka ${item.n_number} · makna ${item.n_meaning}</td>
       <td class="history-duration">${escapeHtml(formatDuration(item.duration_s))}</td>
@@ -3380,6 +3437,7 @@ body.auth-locked .app {
     document.getElementById("history-legend").hidden = historyKind !== "paired";
     // Cek Terjemahan has no Tidak Sesuai count to filter on.
     document.getElementById("history-flag").hidden = historyKind !== "paired";
+    closeResultMenu(false);
     // Dokumen and Mode mean another thing in the other list, and so do Hasil's sorts.
     delete historyColumns.filename;
     delete historyColumns.mode;
@@ -3474,7 +3532,7 @@ body.auth-locked .app {
   // Whether the list is narrowed at all: the search or any filter that applies to this list.
   function historyFiltered() {
     return Boolean(historyQuery || historyFilter.from || historyFilter.to || Object.keys(historyColumns).length
-      || (historyFilter.mismatch && historyKind === "paired"));
+      || (historyFilter.results.length > 0 && historyKind === "paired"));
   }
 
   function renderHistoryCount(total) {
@@ -3526,13 +3584,63 @@ body.auth-locked .app {
     historyFilter.to = historyToEl.value;
     loadHistory(true);
   }));
-  document.getElementById("history-mismatch").addEventListener("change", (e) => {
-    historyFilter.mismatch = e.target.checked;
+  // ── Hasil filter: "Semua hasil", or any mix of the three kinds (a check is kept when it is any
+  // of them). The same boxes sit in the Hasil column's ▾.
+  const resultBtn = document.getElementById("history-result-btn");
+  const resultMenu = document.getElementById("history-result-menu");
+  function resultBoxes() {
+    const picked = historyFilter.results;
+    return `<label class="pop-flag pop-all"><input type="checkbox" data-result=""${picked.length ? "" : " checked"}>
+        Semua hasil</label>` + RESULT_KINDS.map(([kind, label]) => `<label class="pop-flag">
+        <input type="checkbox" data-result="${kind}"${picked.includes(kind) ? " checked" : ""}> ${label}</label>`).join("");
+  }
+  // What the boxes around `box` now say: "Semua hasil" clears the rest; all three ticked is every
+  // check, so it reads as "Semua hasil" too.
+  function tickedResultKinds(box) {
+    if (box.dataset.result === "") return [];
+    const group = box.closest(".history-result-menu, .pop-body");
+    const kinds = [...group.querySelectorAll("[data-result]:checked")].map((b) => b.dataset.result).filter(Boolean);
+    return kinds.length === RESULT_KINDS.length ? [] : kinds;
+  }
+  function setResultKinds(kinds) {
+    historyFilter.results = RESULT_KINDS.map(([k]) => k).filter((k) => kinds.includes(k));
+    const labels = RESULT_KINDS.filter(([k]) => historyFilter.results.includes(k)).map(([, l]) => l);
+    document.getElementById("history-result-text").textContent = labels.length ? labels.join(" · ") : "Semua hasil";
+    resultBtn.classList.toggle("is-filtered", labels.length > 0);
+    resultBtn.title = labels.length ? labels.join(", ") : "";
+    if (!resultMenu.hidden) resultMenu.innerHTML = resultBoxes();
+  }
+  function closeResultMenu(refocus) {
+    if (resultMenu.hidden) return;
+    resultMenu.hidden = true;
+    resultBtn.setAttribute("aria-expanded", "false");
+    if (refocus) resultBtn.focus();
+  }
+  resultBtn.addEventListener("click", () => {
+    if (!resultMenu.hidden) { closeResultMenu(false); return; }
+    closeHistoryPop(false);
+    resultMenu.innerHTML = resultBoxes();
+    resultMenu.hidden = false;
+    resultBtn.setAttribute("aria-expanded", "true");
+    resultMenu.querySelector("input").focus();
+  });
+  resultMenu.addEventListener("change", (e) => {
+    if (!e.target.matches("[data-result]")) return;
+    const focused = e.target.dataset.result;
+    setResultKinds(tickedResultKinds(e.target));
+    resultMenu.querySelector(`[data-result="${focused}"]`)?.focus();
     loadHistory(true);
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (!(e.target instanceof Element && e.target.closest("#history-flag"))) closeResultMenu(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !resultMenu.hidden) closeResultMenu(true);
   });
   document.getElementById("history-count").addEventListener("click", (e) => {
     if (!e.target.closest(".history-clear")) return;
-    Object.assign(historyFilter, { from: "", to: "", mismatch: false });
+    Object.assign(historyFilter, { from: "", to: "" });
+    setResultKinds([]);
     historyColumns = {};
     historySort = { ...HISTORY_DEFAULT_SORT };
     syncPublicationSelect();
@@ -3542,7 +3650,6 @@ body.auth-locked .app {
     historyPeriodEl.value = "";
     historyFromEl.value = historyToEl.value = "";
     document.getElementById("history-dates").hidden = true;
-    document.getElementById("history-mismatch").checked = false;
     loadHistory(true);
   });
 
@@ -3904,7 +4011,7 @@ body.auth-locked .app {
     const withCharts = document.getElementById("rule-charts").checked;
     const checkerName = listedChecker(checkerNameEl.value);
     if (!publication) {
-      resultEl.innerHTML = `<div class="error-banner">Pilih jenis publikasi terlebih dahulu.</div>`;
+      resultEl.innerHTML = `<div class="error-banner">Pilih publikasi terlebih dahulu.</div>`;
       return;
     }
     if (!pdfFiles.length) {
@@ -4021,7 +4128,10 @@ body.auth-locked .app {
   const ACTION_WORDS = { tambah: "menambah", ubah: "mengubah", hapus: "menghapus", urutkan: "mengurutkan",
                          sembunyikan: "menyembunyikan", tampilkan: "menampilkan" };
   const KIND_WORDS = { alias: "frasa", note: "konvensi", visibility: "publikasi", hint: "format nama dokumen",
-                       document: "dokumen", reset: "pengaturan" };
+                       document: "dokumen", reset: "pengaturan", checker: "nama pemeriksa" };
+  // The Tim list's one entry, selected like a publication; its changes are logged under "_tim".
+  const CHECKERS_PAGE = "__checkers";
+  let checkerSearch = "";
 
   function settingsName() {
     return listedChecker(settingsNameEl.value);
@@ -4092,6 +4202,7 @@ body.auth-locked .app {
       settingsChanges = null;
       showSettingsError("");
       applyHiddenPublications(data.publications);
+      setCheckers(data.checkers);
       renderPubList();
       renderSettingsDetail();
     } catch (err) {
@@ -4104,7 +4215,26 @@ body.auth-locked .app {
     return settingsData.publications.find((p) => p.key === settingsSelected);
   }
 
+  // Open Pengaturan on the checker list (the QA pages' "Ubah daftar nama").
+  function openCheckerSettings() {
+    settingsSelected = CHECKERS_PAGE;
+    settingsTab = "names";
+    checkerSearch = "";
+    settingsChanges = null;
+    showTab("settings");
+  }
+  document.querySelectorAll("[data-manage-checkers]").forEach((b) => b.addEventListener("click", openCheckerSettings));
+
+  function renderTeamList() {
+    const n = (settingsData.checkers || []).length;
+    const selected = settingsSelected === CHECKERS_PAGE;
+    document.getElementById("team-list").innerHTML = `<li class="pub-item${selected ? " is-selected" : ""}"
+        data-key="${CHECKERS_PAGE}" tabindex="0" aria-current="${selected}">
+      <span class="pub-name">Nama pemeriksa<span class="pub-state">${n} nama di daftar</span></span></li>`;
+  }
+
   function renderPubList() {
+    renderTeamList();
     const list = document.getElementById("pub-list");
     list.innerHTML = settingsData.publications.map((p) => {
       const label = PUBLICATIONS[p.key]?.label || p.key;
@@ -4113,7 +4243,7 @@ body.auth-locked .app {
         <span class="pub-name">${escapeHtml(label)}
           <span class="pub-state">${p.hidden ? "Disembunyikan dari pilihan" : "Tampil di pilihan"}</span></span>
         <span class="switch"><input type="checkbox" role="switch" data-key="${p.key}" ${p.hidden ? "" : "checked"}
-              aria-label="Tampilkan ${escapeHtml(label)} di pilihan Jenis publikasi"></span>
+              aria-label="Tampilkan ${escapeHtml(label)} di pilihan publikasi"></span>
       </li>`;
     }).join("");
   }
@@ -4138,6 +4268,15 @@ body.auth-locked .app {
     const item = e.target.closest(".pub-item");
     if (item) selectPublication(item.dataset.key);
   });
+  document.getElementById("team-list").addEventListener("click", (e) => {
+    if (e.target.closest(".pub-item")) selectPublication(CHECKERS_PAGE);
+  });
+  document.getElementById("team-list").addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest(".pub-item")) {
+      e.preventDefault();
+      selectPublication(CHECKERS_PAGE);
+    }
+  });
   document.getElementById("pub-list").addEventListener("keydown", (e) => {
     const item = e.target.closest(".pub-item");
     if (!item || e.target.matches("input")) return;
@@ -4150,6 +4289,10 @@ body.auth-locked .app {
   });
 
   function selectPublication(key) {
+    // Each page keeps its own tabs; Riwayat perubahan is on both.
+    if (key === CHECKERS_PAGE && settingsTab !== "changes") settingsTab = "names";
+    if (key !== CHECKERS_PAGE && settingsTab === "names") settingsTab = "catatan";
+    if (key === CHECKERS_PAGE && settingsSelected !== CHECKERS_PAGE) checkerSearch = "";
     settingsSelected = key;
     settingsResetOpen = false;
     settingsChanges = null;
@@ -4157,7 +4300,67 @@ body.auth-locked .app {
     renderSettingsDetail();
   }
 
+  function renderCheckersDetail() {
+    const names = settingsData.checkers || [];
+    const tabs = [["names", "Daftar nama", names.length], ["changes", "Riwayat perubahan", null]];
+    document.getElementById("settings-detail").innerHTML = `
+      <div class="card-header">
+        <div class="settings-detail-head">
+          <div class="settings-title"><h2>Nama pemeriksa</h2>
+            <span class="muted-text">Pilihan "Pilih nama pemeriksa" di halaman QA dan di Settings.</span></div>
+        </div>
+        <div class="settings-tabs" role="tablist">
+          ${tabs.map(([key, text, count]) => `<button type="button" role="tab" class="settings-tab${key === settingsTab ? " active" : ""}"
+              data-tab="${key}" aria-selected="${key === settingsTab}">${text}${count === null ? "" : ` <span class="subtab-count">${count}</span>`}</button>`).join("")}
+        </div>
+      </div>
+      <div class="settings-body" role="tabpanel">${settingsTab === "names" ? checkersHtml(names)
+        : `<p class="settings-empty">Memuat riwayat perubahan…</p>`}</div>`;
+    if (settingsTab === "names") {
+      const search = document.getElementById("checker-search");
+      search.value = checkerSearch;
+      filterCheckerRows();
+    } else {
+      loadChanges();
+    }
+  }
+
+  function checkersHtml(names) {
+    const rows = names.map((c) => `<tr data-checker-name="${escapeHtml(c.name.toLowerCase())}"><td>${escapeHtml(c.name)}</td>
+        <td class="meta"><button type="button" class="icon-btn is-danger" data-delete-checker="${c.id}"
+          aria-label="Hapus ${escapeHtml(c.name)}"><span class="material-symbols-outlined">delete</span></button></td></tr>`).join("");
+    return `<form class="add-grid one" id="checker-form" autocomplete="off">
+        <input type="text" id="checker-new" maxlength="80" placeholder="Nama lengkap pemeriksa baru" aria-label="Nama pemeriksa baru" required>
+        <button type="submit" class="run-btn"><span class="material-symbols-outlined">person_add</span>Tambah nama</button>
+      </form>
+      <p class="settings-feedback" id="checker-feedback" aria-live="polite"></p>
+      <input type="search" id="checker-search" class="pop-search checker-search" placeholder="Cari nama…" aria-label="Cari nama pemeriksa">
+      <div class="catatan-table history-table-wrap"><table class="data-table checker-list">
+        <tbody>${rows || `<tr><td class="muted-text">Belum ada nama di daftar.</td></tr>`}
+          <tr class="checker-none" hidden><td colspan="2" class="muted-text">Tidak ada nama yang cocok.</td></tr></tbody>
+      </table></div>`;
+  }
+
+  function filterCheckerRows() {
+    const needle = checkerSearch.trim().toLowerCase();
+    let shown = 0;
+    document.querySelectorAll("#settings-detail tr[data-checker-name]").forEach((tr) => {
+      const keep = !needle || tr.dataset.checkerName.includes(needle);
+      tr.hidden = !keep;
+      if (keep) shown += 1;
+    });
+    const none = document.querySelector("#settings-detail .checker-none");
+    if (none) none.hidden = shown > 0 || !(settingsData.checkers || []).length;
+  }
+
+  document.getElementById("settings-detail").addEventListener("input", (e) => {
+    if (e.target.id !== "checker-search") return;
+    checkerSearch = e.target.value;
+    filterCheckerRows();
+  });
+
   function renderSettingsDetail() {
+    if (settingsSelected === CHECKERS_PAGE) { renderCheckersDetail(); return; }
     const pub = currentPub();
     const label = PUBLICATIONS[pub.key]?.label || pub.key;
     const tabs = [
@@ -4284,14 +4487,16 @@ body.auth-locked .app {
     const key = settingsSelected;
     const body = document.querySelector("#settings-detail .settings-body");
     try {
-      if (!settingsChanges) settingsChanges = (await fetchJson(`/api/settings/changes?publication=${key}`)).changes;
+      const logKey = key === CHECKERS_PAGE ? "_tim" : key;
+      if (!settingsChanges) settingsChanges = (await fetchJson(`/api/settings/changes?publication=${logKey}`)).changes;
       if (key !== settingsSelected || settingsTab !== "changes") return;
       body.innerHTML = settingsChanges.length ? `<ul class="change-list">${settingsChanges.map((c) => `<li class="change-item">
           <span class="change-when">${escapeHtml(formatWib(c.at))}</span>
           <span class="change-what"><strong>${escapeHtml(c.by)}</strong> ${ACTION_WORDS[c.action] || c.action}
             ${c.kind === "reset" ? "mengembalikan pengaturan ke awal" : KIND_WORDS[c.kind] || c.kind}
             ${c.after || c.before ? `<span class="muted-text">· ${escapeHtml(c.after || c.before)}</span>` : ""}</span>
-        </li>`).join("")}</ul>` : `<p class="settings-empty">Belum ada perubahan pada publikasi ini.</p>`;
+        </li>`).join("")}</ul>` : `<p class="settings-empty">Belum ada perubahan pada ${
+          key === CHECKERS_PAGE ? "daftar nama ini" : "publikasi ini"}.</p>`;
     } catch (err) {
       body.innerHTML = `<div class="error-banner">${escapeHtml(err.message)}</div>`;
     }
@@ -4331,6 +4536,12 @@ body.auth-locked .app {
       return;
     }
     const by = encodeURIComponent(settingsName());
+    const delChecker = e.target.closest("[data-delete-checker]");
+    if (delChecker) {
+      settingsAction(delChecker, () => settingsSend("DELETE", `/api/settings/checkers/${delChecker.dataset.deleteChecker}?by=${by}`),
+        "checker-feedback", "Nama dihapus dari daftar. Pengecekan yang sudah tersimpan tetap memakai nama ini.");
+      return;
+    }
     const delAlias = e.target.closest("[data-delete-alias]");
     if (delAlias) {
       settingsAction(delAlias, () => settingsSend("DELETE", `/api/settings/${pub}/aliases/${delAlias.dataset.deleteAlias}?by=${by}`),
@@ -4414,7 +4625,11 @@ body.auth-locked .app {
     e.preventDefault();
     const pub = settingsSelected;
     const button = e.target.querySelector("button[type=submit]");
-    if (e.target.id === "alias-form") {
+    if (e.target.id === "checker-form") {
+      const name = document.getElementById("checker-new").value;
+      settingsAction(button, () => settingsSend("POST", "/api/settings/checkers", { name, by: settingsName() }),
+                     "checker-feedback", "Nama ditambahkan; langsung bisa dipilih di halaman QA.");
+    } else if (e.target.id === "alias-form") {
       const phrase = document.getElementById("alias-phrase").value;
       const row = document.getElementById("alias-row").value;
       settingsAction(button, () => settingsSend("POST", `/api/settings/${pub}/aliases`, { phrase, row, by: settingsName() }),
@@ -4450,6 +4665,7 @@ body.auth-locked .app {
     try {
       const data = await fetchJson("/api/settings");
       applyHiddenPublications(data.publications);
+      setCheckers(data.checkers);
       if (!settingsData) settingsData = data;   // the Pengaturan tab opens on it (loadSettings)
     } catch (_) { /* keep all */ }
   }
@@ -4480,6 +4696,8 @@ body.auth-locked .app {
       canOpenSettings = status.settings !== false;
       const item = document.querySelector('.nav-item[data-tab="settings"]');
       if (item) item.hidden = !canOpenSettings;
+      // A guest cannot edit the checker list, so the QA pages offer no way to it.
+      document.querySelectorAll("[data-manage-checkers]").forEach((b) => { b.hidden = !canOpenSettings; });
       // Logout only where there is a login to end.
       document.getElementById("logout-btn").hidden = !(status.auth_required && status.authenticated);
     }

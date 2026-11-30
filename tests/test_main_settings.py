@@ -92,3 +92,35 @@ def test_documents_are_listed_and_switched():
     assert excel.status_code == 422 and "selalu dipakai" in excel.json()["detail"]
     both = client.put("/api/settings/ppkom/documents/report", json={"shown": False, "by": "Ani"})
     assert both.status_code == 422 and "dua-duanya" in both.json()["detail"]
+
+
+# --- the team's checker list ----------------------------------------------------------------------
+
+def test_the_checker_list_starts_from_the_defaults_a_to_z():
+    names = [c["name"] for c in client.get("/api/settings").json()["checkers"]]
+    assert sorted(names) == sorted(team_settings.CHECKER_DEFAULTS)
+    assert names == sorted(names, key=str.casefold)
+
+
+def test_a_checker_is_added_refused_twice_removed_and_logged():
+    added = client.post("/api/settings/checkers", json={"name": "  Budi   Santoso ", "by": "Ivan Jehuda Angi"})
+    assert added.status_code == 200 and added.json()["name"] == "Budi Santoso"
+    again = client.post("/api/settings/checkers", json={"name": "budi santoso", "by": "Ivan Jehuda Angi"})
+    assert again.status_code == 422 and "sudah ada" in again.json()["detail"]
+    assert client.post("/api/settings/checkers", json={"name": " ", "by": "Ivan Jehuda Angi"}).status_code == 422
+    assert client.post("/api/settings/checkers", json={"name": "Citra", "by": ""}).status_code == 422
+
+    gone = client.delete(f"/api/settings/checkers/{added.json()['id']}", params={"by": "Ivan Jehuda Angi"})
+    assert gone.status_code == 200
+    assert "Budi Santoso" not in [c["name"] for c in client.get("/api/settings").json()["checkers"]]
+    log = client.get("/api/settings/changes", params={"publication": team_settings.TEAM_LOG}).json()["changes"]
+    assert [(c["kind"], c["action"], c["after"] or c["before"]) for c in log] == [
+        ("checker", "hapus", "Budi Santoso"), ("checker", "tambah", "Budi Santoso")]
+
+
+def test_a_team_that_removed_every_checker_is_not_refilled_with_the_defaults():
+    for c in client.get("/api/settings").json()["checkers"]:
+        client.delete(f"/api/settings/checkers/{c['id']}", params={"by": "Ivan Jehuda Angi"})
+    team_settings._ready.clear()     # as after a restart
+
+    assert client.get("/api/settings").json()["checkers"] == []

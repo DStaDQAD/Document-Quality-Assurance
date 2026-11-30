@@ -97,17 +97,50 @@ document_table = Table(
     Column("updated_by", String(check_history.CHECKER_NAME_MAX_CHARS), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
 )
+# The team's checkers: the names the QA pages' "Pilih nama pemeriksa" field lists (and the Settings
+# name field). Filled once from CHECKER_DEFAULTS on a database that has none and no checker change
+# logged; after that the team adds and removes names in Pengaturan.
+checker_table = Table(
+    "settings_checker", _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("name", String(check_history.CHECKER_NAME_MAX_CHARS), nullable=False, unique=True),
+    Column("created_by", String(check_history.CHECKER_NAME_MAX_CHARS), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
 change_log = Table(
     "settings_change", _metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("at", DateTime(timezone=True), nullable=False, index=True),
     Column("by", String(check_history.CHECKER_NAME_MAX_CHARS), nullable=False),
     Column("publication", String(32), nullable=False, index=True),
-    Column("kind", String(16), nullable=False),      # visibility | alias | note | hint | document | reset
+    Column("kind", String(16), nullable=False),      # visibility | alias | note | hint | document | reset | checker
     Column("action", String(16), nullable=False),    # tambah | ubah | hapus | urutkan | sembunyikan | tampilkan
     Column("before", Text),
     Column("after", Text),
 )
+
+# The checker list as it stood in index.html before the team could edit it (2026-11-30).
+CHECKER_DEFAULTS = (
+    "Agatha Yosephine Situmorang", "Aditya Wisnugraha Sugiyarto", "Akhmad Zacky Nugraha",
+    "Ais Nisa Maruntum", "Ahmad Rasyid Fadlilah Putera A", "Anggraini Widjanarti", "Arma Paramita",
+    "Asep B.Muhtar", "Berry A Harahap", "Candra Puspita Dewi", "Bartiana Sari",
+    "Binapri Vindy Turningtias", "Citra Mufidah Lestari", "Cendani Tri Meilani", "Diah Indira",
+    "Detasya Avri Magfira", "Desthy V.B. Sianipar", "Dwi Cahyo Ardianto", "Fathaliati Zikri Musev Putri",
+    "Farhan Hafizh", "Felicia Erinna Puspitaningtyas", "Firman Riyudha", "Fiona Rebecca Hutagaol",
+    "Hendro Binsar Sirait", "Ian Adicahya", "Insan Istafada", "Habibulloh Adi Negoro",
+    "Hanif Galih Pratama", "Linda Nurliana P.", "Lisbandiah Nurmalasari", "M. Rafid Farhan",
+    "Luthfi Ardiansyah", "Marlina Novita Uligoma", "Muhammad Azkaenza", "Mohammad Khoyrul Hidayat",
+    "Minda Putri Dwinanda", "Netha Aliffia", "Novia Nafisah", "Novita Suzanna", "Nur Isfandiarie Puteri",
+    "Nur Fikriyah Dzakiyah", "Putri Nurul Khasanah", "Oktefvia Aruda Lisjana",
+    "Putra Ramadhan Heru Hermawan", "Raesha Br Sebayang", "Retno Andrini", "Retno Wulan Sari",
+    "Rizqa Fatika Fajrianti", "Shafa Fathinah Salma", "Siti Rahmawati", "She Asa Handarzeni",
+    "Siti Selvina", "Sri Pujilestari", "Syafrida Amelia Lubis", "Sony Panji Wicaksono", "Tiar Triyana",
+    "Vita Rosiana Dewi", "Larasati P. Ratusinkaya", "Rio Khasananda", "Ari Susanto",
+    "Inayatus Sholikhah", "Mutiara Shofa Amatullah", "Natasha Sonia Adityarini", "Ivan Jehuda Angi",
+    "Dita Normalaksana Putri",
+)
+# The change log's publication for a change that belongs to no publication (the checker list).
+TEAM_LOG = "_tim"
 
 # The example file names shown under each upload area, as the files are named in the team's
 # SharePoint folders (Diseminasi Eksternal/<publikasi>/<tahun>/<edisi>), with the month or quarter
@@ -173,8 +206,23 @@ def _engine():
     with _ready_lock:
         if key not in _ready:
             _metadata.create_all(engine)
+            _seed_checkers(engine)
             _ready.add(key)
     return engine
+
+
+def _seed_checkers(engine) -> None:
+    """The default checkers on a database that never had a list: no names and no checker change
+    logged (a team that removed every name keeps an empty list)."""
+    with engine.begin() as conn:
+        if conn.execute(select(func.count()).select_from(checker_table)).scalar():
+            return
+        if conn.execute(select(func.count()).select_from(change_log)
+                        .where(change_log.c.kind == "checker")).scalar():
+            return
+        now = _now()
+        conn.execute(insert(checker_table), [{"name": n, "created_by": "bawaan", "created_at": now}
+                                             for n in CHECKER_DEFAULTS])
 
 
 def _now() -> datetime:
@@ -586,6 +634,50 @@ def snapshot() -> Dict[str, dict]:
             for key in PUBLICATIONS}
 
 
+# --- checkers ------------------------------------------------------------------------------
+
+def _checker_dict(r) -> dict:
+    return {"id": r.id, "name": r.name}
+
+
+def _checker_rows(conn) -> List[dict]:
+    rows = [_checker_dict(r) for r in conn.execute(select(checker_table))]
+    return sorted(rows, key=lambda r: (r["name"].casefold(), r["name"]))
+
+
+def checkers() -> List[dict]:
+    """The team's checkers, {id, name}, A to Z."""
+    with _engine().connect() as conn:
+        return _checker_rows(conn)
+
+
+def add_checker(name: str, by: str) -> dict:
+    by = _editor(by)
+    name = check_history.normalize_checker_name(name)
+    if not name:
+        raise SettingsError("Tulis nama pemeriksa yang mau ditambahkan.")
+    with _engine().begin() as conn:
+        taken = conn.execute(select(checker_table.c.name)
+                             .where(func.lower(checker_table.c.name) == name.lower())).first()
+        if taken:
+            raise SettingsError(f"{taken.name} sudah ada di daftar.")
+        new_id = conn.execute(insert(checker_table).values(name=name, created_by=by, created_at=_now())
+                              ).inserted_primary_key[0]
+        _log(conn, by, TEAM_LOG, "checker", "tambah", after=name)
+    return {"id": new_id, "name": name}
+
+
+def delete_checker(checker_id: int, by: str) -> None:
+    """Remove a name from the list. Checks already saved under it keep it in the History."""
+    by = _editor(by)
+    with _engine().begin() as conn:
+        r = conn.execute(select(checker_table).where(checker_table.c.id == checker_id)).first()
+        if r is None:
+            raise SettingsError("Nama ini sudah tidak ada di daftar.")
+        conn.execute(delete(checker_table).where(checker_table.c.id == checker_id))
+        _log(conn, by, TEAM_LOG, "checker", "hapus", before=r.name)
+
+
 def reset(publication: str, by: str) -> None:
     """Back to the start: no team phrases or conventions, the default upload hints and documents,
     visible. The built-in notes are code and are not touched."""
@@ -603,7 +695,8 @@ def reset(publication: str, by: str) -> None:
 def changes(publication: Optional[str] = None, limit: int = CHANGES_SHOWN) -> List[dict]:
     query = select(change_log).order_by(change_log.c.id.desc()).limit(limit)
     if publication:
-        query = query.where(change_log.c.publication == _publication(publication))
+        key = publication if publication == TEAM_LOG else _publication(publication)
+        query = query.where(change_log.c.publication == key)
     with _engine().connect() as conn:
         return [{"id": r.id, "at": r.at.isoformat(), "by": r.by, "publication": r.publication,
                  "kind": r.kind, "action": r.action, "before": r.before, "after": r.after}
