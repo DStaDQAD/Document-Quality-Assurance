@@ -23,6 +23,7 @@ PACKAGES = {
     "pydantic": "pydantic", "httpx": "httpx", "openpyxl": "openpyxl", "xlrd": "xlrd",
     "pypdf": "pypdf", "pypdfium2": "pypdfium2", "PIL": "Pillow", "phunspell": "phunspell",
     "yaml": "PyYAML", "sqlalchemy": "SQLAlchemy", "multipart": "python-multipart",
+    "a2wsgi": "a2wsgi",  # the webapp only
 }
 PROXY_VARS = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy",
               "NO_PROXY", "no_proxy")

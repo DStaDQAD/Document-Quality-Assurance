@@ -18,4 +18,5 @@ def test_index_links_the_favicon():
 
     assert resp.status_code == 200
     assert 'rel="icon"' in resp.text
-    assert "/favicon.svg" in resp.text
+    # Relative, so it also resolves under a Dataiku webapp backend's prefix.
+    assert 'href="favicon.svg"' in resp.text

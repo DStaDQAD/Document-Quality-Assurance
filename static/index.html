@@ -4,7 +4,7 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Document Quality Assurance</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
 <style>
@@ -1906,7 +1906,7 @@ body.auth-locked .app {
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch("/api/excel-sheets", { method: "POST", body: fd });
+      const res = await fetch("api/excel-sheets", { method: "POST", body: fd });
       if (!res.ok) throw new Error("bad response");
       const sheets = (await res.json()).sheets || [];
       if (sheets.length === 0) throw new Error("no sheets");
@@ -2226,7 +2226,7 @@ body.auth-locked .app {
     const select   = document.getElementById("table-select");
     const resultEl = document.getElementById("data-result");
     try {
-      const res  = await fetch("/api/tables");
+      const res  = await fetch("api/tables");
       const data = await res.json();
       if (!res.ok) { resultEl.innerHTML = `<div class="error-banner">${escapeHtml(data.detail || "Terjadi kesalahan.")}</div>`; return; }
       select.innerHTML = data.tables.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
@@ -2261,7 +2261,7 @@ body.auth-locked .app {
     const resultEl = document.getElementById("data-result");
     resultEl.innerHTML = `<div class="loading">Memuat...</div>`;
     try {
-      const res  = await fetch(`/api/tables/${encodeURIComponent(currentTable)}?limit=${TABLE_PAGE_SIZE}&offset=${currentOffset}`);
+      const res  = await fetch(`api/tables/${encodeURIComponent(currentTable)}?limit=${TABLE_PAGE_SIZE}&offset=${currentOffset}`);
       const data = await res.json();
       if (!res.ok) { resultEl.innerHTML = `<div class="error-banner">${escapeHtml(data.detail || "Terjadi kesalahan.")}</div>`; return; }
       resultEl.innerHTML = renderTableData(data);
@@ -3063,7 +3063,7 @@ body.auth-locked .app {
   }
 
   function historyApi() {
-    return historyKind === "translation" ? "/api/translation-history" : "/api/history";
+    return historyKind === "translation" ? "api/translation-history" : "api/history";
   }
 
   // What POST …/search and …/facets take (schemas.HistoryQuery).
@@ -3479,7 +3479,7 @@ body.auth-locked .app {
     resultEl.innerHTML = `<p class="muted-text">Memuat hasil dari History…</p>`;
     let entry;
     try {
-      entry = await fetchJson(`/api/history/${encodeURIComponent(id)}`);
+      entry = await fetchJson(`api/history/${encodeURIComponent(id)}`);
     } catch (err) {
       resultEl.innerHTML = `<div class="error-banner">${escapeHtml(err.message)}</div>`;
       return;
@@ -3785,7 +3785,7 @@ body.auth-locked .app {
     form.append("en_file", enFile);
     const params = new URLSearchParams({ document: document_, checker_name: listedChecker(trCheckerEl.value),
                                          publication: trPublication.value || "" });
-    const res = await fetch(`/api/check-translation?${params}`, { method: "POST", body: form });
+    const res = await fetch(`api/check-translation?${params}`, { method: "POST", body: form });
     if (!res.ok) {
       let detail = `Server membalas ${res.status}.`;
       try { detail = (await res.json()).detail || detail; } catch (_) {}
@@ -3845,7 +3845,7 @@ body.auth-locked .app {
     resultEl.innerHTML = `<p class="muted-text">Memuat hasil dari History…</p>`;
     let entry;
     try {
-      entry = await fetchJson(`/api/translation-history/${encodeURIComponent(id)}`);
+      entry = await fetchJson(`api/translation-history/${encodeURIComponent(id)}`);
     } catch (err) {
       resultEl.innerHTML = `<div class="error-banner">${escapeHtml(err.message)}</div>`;
       return;
@@ -3959,7 +3959,7 @@ body.auth-locked .app {
     let cancelled = false;
     try {
       await streamNdjson(
-        `/api/verify-paired-stream?sheet_names=${encodeURIComponent(sheetNames)}` +
+        `api/verify-paired-stream?sheet_names=${encodeURIComponent(sheetNames)}` +
           `&mode=${encodeURIComponent(mode)}&run_typo_check=${withTypo}&check_charts=${withCharts}` +
           `&checker_name=${encodeURIComponent(checkerName)}&publication=${encodeURIComponent(publication)}`,
         { method: "POST", body: formData, signal },
@@ -4196,7 +4196,7 @@ body.auth-locked .app {
       renderSettingsDetail();
     }
     try {
-      const data = await fetchJson("/api/settings");
+      const data = await fetchJson("api/settings");
       if (request !== settingsRequest) return;
       settingsData = data;
       settingsChanges = null;
@@ -4255,7 +4255,7 @@ body.auth-locked .app {
       if (!requireName()) { toggle.checked = !toggle.checked; return; }
       toggle.disabled = true;
       try {
-        await settingsSend("PUT", `/api/settings/${toggle.dataset.key}/visibility`,
+        await settingsSend("PUT", `api/settings/${toggle.dataset.key}/visibility`,
                            { hidden: !toggle.checked, by: settingsName() });
         await loadSettings(true);
       } catch (err) {
@@ -4488,7 +4488,7 @@ body.auth-locked .app {
     const body = document.querySelector("#settings-detail .settings-body");
     try {
       const logKey = key === CHECKERS_PAGE ? "_tim" : key;
-      if (!settingsChanges) settingsChanges = (await fetchJson(`/api/settings/changes?publication=${logKey}`)).changes;
+      if (!settingsChanges) settingsChanges = (await fetchJson(`api/settings/changes?publication=${logKey}`)).changes;
       if (key !== settingsSelected || settingsTab !== "changes") return;
       body.innerHTML = settingsChanges.length ? `<ul class="change-list">${settingsChanges.map((c) => `<li class="change-item">
           <span class="change-when">${escapeHtml(formatWib(c.at))}</span>
@@ -4532,25 +4532,25 @@ body.auth-locked .app {
     if (e.target.closest("#settings-reset-cancel")) { settingsResetOpen = false; renderSettingsDetail(); return; }
     const confirmReset = e.target.closest("#settings-reset-confirm");
     if (confirmReset) {
-      settingsAction(confirmReset, () => settingsSend("POST", `/api/settings/${pub}/reset`, { by: settingsName() }));
+      settingsAction(confirmReset, () => settingsSend("POST", `api/settings/${pub}/reset`, { by: settingsName() }));
       return;
     }
     const by = encodeURIComponent(settingsName());
     const delChecker = e.target.closest("[data-delete-checker]");
     if (delChecker) {
-      settingsAction(delChecker, () => settingsSend("DELETE", `/api/settings/checkers/${delChecker.dataset.deleteChecker}?by=${by}`),
+      settingsAction(delChecker, () => settingsSend("DELETE", `api/settings/checkers/${delChecker.dataset.deleteChecker}?by=${by}`),
         "checker-feedback", "Nama dihapus dari daftar. Pengecekan yang sudah tersimpan tetap memakai nama ini.");
       return;
     }
     const delAlias = e.target.closest("[data-delete-alias]");
     if (delAlias) {
-      settingsAction(delAlias, () => settingsSend("DELETE", `/api/settings/${pub}/aliases/${delAlias.dataset.deleteAlias}?by=${by}`),
+      settingsAction(delAlias, () => settingsSend("DELETE", `api/settings/${pub}/aliases/${delAlias.dataset.deleteAlias}?by=${by}`),
         "alias-feedback", "Frasa dihapus.");
       return;
     }
     const delNote = e.target.closest("[data-delete-note]");
     if (delNote) {
-      settingsAction(delNote, () => settingsSend("DELETE", `/api/settings/${pub}/notes/${delNote.dataset.deleteNote}?by=${by}`),
+      settingsAction(delNote, () => settingsSend("DELETE", `api/settings/${pub}/notes/${delNote.dataset.deleteNote}?by=${by}`),
         "note-feedback", "Konvensi dihapus.");
       return;
     }
@@ -4592,11 +4592,11 @@ body.auth-locked .app {
       if (row.dataset.alias) {
         const phrase = row.querySelector("[data-edit-phrase]").value;
         const tableRow = row.querySelector("[data-edit-row]").value;
-        settingsAction(save, () => settingsSend("PUT", `/api/settings/${pub}/aliases/${row.dataset.alias}`,
+        settingsAction(save, () => settingsSend("PUT", `api/settings/${pub}/aliases/${row.dataset.alias}`,
           { phrase, row: tableRow, by: settingsName() }), "alias-feedback", "Frasa disimpan.");
       } else {
         const text = row.querySelector("[data-edit-note-text]").value;
-        settingsAction(save, () => settingsSend("PUT", `/api/settings/${pub}/notes/${row.dataset.note}`,
+        settingsAction(save, () => settingsSend("PUT", `api/settings/${pub}/notes/${row.dataset.note}`,
           { text, by: settingsName() }), "note-feedback", "Konvensi disimpan.");
       }
     }
@@ -4616,7 +4616,7 @@ body.auth-locked .app {
       return;
     }
     if (!requireName()) { toggle.checked = !toggle.checked; return; }
-    settingsAction(toggle, () => settingsSend("PUT", `/api/settings/${settingsSelected}/documents/${slot}`,
+    settingsAction(toggle, () => settingsSend("PUT", `api/settings/${settingsSelected}/documents/${slot}`,
         { shown: toggle.checked, by: settingsName() }), "hints-feedback",
       toggle.checked ? "Dokumen ditampilkan di formulir unggah." : "Dokumen disembunyikan dari formulir unggah.");
   });
@@ -4627,21 +4627,21 @@ body.auth-locked .app {
     const button = e.target.querySelector("button[type=submit]");
     if (e.target.id === "checker-form") {
       const name = document.getElementById("checker-new").value;
-      settingsAction(button, () => settingsSend("POST", "/api/settings/checkers", { name, by: settingsName() }),
+      settingsAction(button, () => settingsSend("POST", "api/settings/checkers", { name, by: settingsName() }),
                      "checker-feedback", "Nama ditambahkan; langsung bisa dipilih di halaman QA.");
     } else if (e.target.id === "alias-form") {
       const phrase = document.getElementById("alias-phrase").value;
       const row = document.getElementById("alias-row").value;
-      settingsAction(button, () => settingsSend("POST", `/api/settings/${pub}/aliases`, { phrase, row, by: settingsName() }),
+      settingsAction(button, () => settingsSend("POST", `api/settings/${pub}/aliases`, { phrase, row, by: settingsName() }),
                      "alias-feedback", "Frasa ditambahkan; berlaku mulai pemeriksaan berikutnya.");
     } else if (e.target.id === "hints-form") {
       const value = (slot) => document.getElementById(`hint-${slot}`).value;
-      settingsAction(button, () => settingsSend("PUT", `/api/settings/${pub}/upload-hints`,
+      settingsAction(button, () => settingsSend("PUT", `api/settings/${pub}/upload-hints`,
           { press: value("press"), report: value("report"), excel: value("excel"), by: settingsName() }),
         "hints-feedback", "Contoh nama dokumen disimpan; tampil di formulir unggah.");
     } else if (e.target.id === "note-form") {
       const text = document.getElementById("note-text").value;
-      settingsAction(button, () => settingsSend("POST", `/api/settings/${pub}/notes`, { text, by: settingsName() }),
+      settingsAction(button, () => settingsSend("POST", `api/settings/${pub}/notes`, { text, by: settingsName() }),
                      "note-feedback", "Konvensi ditambahkan; berlaku mulai pemeriksaan berikutnya.");
     }
   });
@@ -4663,7 +4663,7 @@ body.auth-locked .app {
   }
   async function refreshHiddenPublications() {
     try {
-      const data = await fetchJson("/api/settings");
+      const data = await fetchJson("api/settings");
       applyHiddenPublications(data.publications);
       setCheckers(data.checkers);
       if (!settingsData) settingsData = data;   // the Pengaturan tab opens on it (loadSettings)
@@ -4702,7 +4702,7 @@ body.auth-locked .app {
       document.getElementById("logout-btn").hidden = !(status.auth_required && status.authenticated);
     }
     document.getElementById("logout-btn").addEventListener("click", async () => {
-      try { await fetch("/api/logout", { method: "POST" }); } catch (_) { /* the reload asks again */ }
+      try { await fetch("api/logout", { method: "POST" }); } catch (_) { /* the reload asks again */ }
       window.location.hash = "";
       window.location.reload();
     });
@@ -4726,10 +4726,10 @@ body.auth-locked .app {
       btn.disabled = true;
       try {
         const body = new URLSearchParams({ username: userEl.value, password: passEl.value });
-        const resp = await fetch("/api/login", { method: "POST", body });
+        const resp = await fetch("api/login", { method: "POST", body });
         if (resp.ok) {
           try {
-            const r = await fetch("/api/auth-status", { headers: { accept: "application/json" } });
+            const r = await fetch("api/auth-status", { headers: { accept: "application/json" } });
             applyAccount(await r.json());
           } catch (_) { /* the server still refuses a guest's changes */ }
           unlock();
@@ -4745,7 +4745,7 @@ body.auth-locked .app {
     (async function check() {
       let status;
       try {
-        const r = await fetch("/api/auth-status", { headers: { accept: "application/json" } });
+        const r = await fetch("api/auth-status", { headers: { accept: "application/json" } });
         status = await r.json();
       } catch (_) {
         status = { auth_required: false, authenticated: true };

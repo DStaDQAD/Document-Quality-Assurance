@@ -73,3 +73,29 @@ def test_main_prints_a_short_failure_and_raises(monkeypatch, capsys):
     with pytest.raises(ValueError):
         run.main(FakeFolder({"/laporan.docx": b"doc"}))
     assert "GAGAL" in capsys.readouterr().out
+
+
+def test_webapp_sends_flask_routes_to_flask_and_the_rest_to_the_checker(monkeypatch):
+    flask = pytest.importorskip("flask")
+    pytest.importorskip("a2wsgi")
+    from dataiku_spike import webapp
+
+    monkeypatch.setattr(setup_env, "_done", True)
+    backend = flask.Flask("dataiku_backend")
+
+    @backend.route("/ping")
+    def ping():
+        return "flask"
+
+    webapp.mount(backend, riwayat_folder=None)
+    client = backend.test_client()
+
+    assert client.get("/ping").get_data(as_text=True) == "flask"
+    assert client.get("/api/auth-status").get_json()["auth_required"] is False
+    # getWebAppBackendUrl('/') on a prefix ending in /; set as PATH_INFO, since a URL "//api/..."
+    # would be read as a host name by the test client.
+    doubled = client.get("/", environ_overrides={"PATH_INFO": "//api/auth-status"})
+    assert doubled.get_json()["auth_required"] is False
+    page = client.get("/").get_data(as_text=True)
+    assert 'fetch("api/' in page or "fetch(`api/" in page
+    assert '"/api/' not in page and "`/api/" not in page
