@@ -10,14 +10,21 @@ sementara di server, bukan ke Neon.
 
 ## Setup (sekali)
 
-1. **Kode ke project library.** Di project Dataiku: menu Libraries, pilih import dari Git.
-   - Repository: `https://github.com/DStaDQAD/Document-Quality-Assurance.git`, branch `dataiku`.
-   - Path di repo: root (kosong). Target di library: `python`, supaya `dataiku_spike` dan modul
-     aplikasi langsung bisa di-import.
-   - Repo private: perlu token GitHub read-only untuk repo ini saja; admin Dataiku mungkin perlu
-     membantu menyimpan kredensialnya.
-   - Kalau server Dataiku tidak bisa menjangkau GitHub: download ZIP branch `dataiku` dari browser,
-     lalu upload isinya ke library `python`.
+1. **Kode ke project library.** Di project Dataiku: menu Libraries, Import from Git.
+
+   | Kolom | Isi |
+   |---|---|
+   | Remote URL repository | `https://github.com/DStaDQAD/Document-Quality-Assurance.git` |
+   | Repository login | username GitHub |
+   | Repository password | fine-grained personal access token: owner DStaDQAD, hanya repo ini, Contents read-only |
+   | Checkout | `dataiku` |
+   | Path in git repo | kosong (seluruh repo) |
+   | Local target path | `dqa` |
+   | Add to Python path | dicentang |
+
+   Token untuk repo organisasi mungkin perlu disetujui admin organisasi dulu. Kalau server Dataiku
+   tidak bisa menjangkau GitHub: download ZIP branch `dataiku` dari browser, upload isinya ke
+   folder `dqa` di library, lalu tambahkan `dqa` ke Python path library.
 2. **Code env.** Python 3.11 atau 3.12. Isi "Requested packages" dengan isi `requirements.txt`
    (baris `pytest` boleh dibuang), install, lalu jadikan code env default project ini.
 3. **Secret.** Profile, Other credentials (user secrets): tambah `COPILOT_DIRECTLINE_SECRET` berisi
