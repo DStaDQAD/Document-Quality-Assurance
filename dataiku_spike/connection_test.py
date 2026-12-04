@@ -1,0 +1,103 @@
+"""Can this Dataiku server run the checker? Four short checks, each printed as one line.
+
+    from dataiku_spike.connection_test import main
+    main()                    # packages, Direct Line reachable, the app imports
+    main(kirim_pesan=True)    # also one tiny message to the Copilot agent (costs a few credits)
+
+Nothing from any document is sent: the Direct Line check only opens an empty conversation.
+"""
+import importlib
+import os
+import platform
+import time
+import traceback
+
+from dataiku_spike.setup_env import prepare
+
+# Import name -> pip name, for the message when one is missing.
+PACKAGES = {
+    "fastapi": "fastapi", "langchain_core": "langchain-core", "langchain": "langchain",
+    "langchain_openai": "langchain-openai", "langchain_google_genai": "langchain-google-genai",
+    "langchain_groq": "langchain-groq", "langchain_ollama": "langchain-ollama",
+    "pydantic": "pydantic", "httpx": "httpx", "openpyxl": "openpyxl", "xlrd": "xlrd",
+    "pypdf": "pypdf", "pypdfium2": "pypdfium2", "PIL": "Pillow", "phunspell": "phunspell",
+    "yaml": "PyYAML", "sqlalchemy": "SQLAlchemy", "multipart": "python-multipart",
+}
+
+
+def _line(ok: bool, label: str, detail: str = "") -> bool:
+    print(f"[{'OK' if ok else 'GAGAL'}] {label}" + (f": {detail}" if detail else ""))
+    return ok
+
+
+def check_packages() -> bool:
+    missing = []
+    for module, pip_name in PACKAGES.items():
+        try:
+            importlib.import_module(module)
+        except Exception:
+            missing.append(pip_name)
+    if missing:
+        return _line(False, "Package", "belum ada di code env: " + ", ".join(missing))
+    return _line(True, "Package", f"semua {len(PACKAGES)} ada (Python {platform.python_version()})")
+
+
+def check_directline() -> bool:
+    import httpx
+    secret = os.environ.get("COPILOT_DIRECTLINE_SECRET", "")
+    if not secret:
+        return _line(False, "Direct Line", "COPILOT_DIRECTLINE_SECRET belum ada di user secrets "
+                                           "(Profile > Other credentials)")
+    base = os.environ.get("COPILOT_DIRECTLINE_URL", "https://directline.botframework.com")
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    via = f" lewat proxy {proxy}" if proxy else " tanpa proxy"
+    started = time.monotonic()
+    try:
+        r = httpx.post(f"{base}/v3/directline/conversations",
+                       headers={"Authorization": f"Bearer {secret}"}, timeout=30)
+    except Exception as exc:
+        return _line(False, "Direct Line", f"tidak terjangkau{via} ({type(exc).__name__}: {exc}). "
+                                           "Tanyakan ke admin: proxy, atau whitelist "
+                                           "directline.botframework.com:443")
+    ms = int((time.monotonic() - started) * 1000)
+    if r.status_code in (200, 201) and "conversationId" in r.text:
+        return _line(True, "Direct Line", f"terjangkau{via}, {ms} ms")
+    if r.status_code in (401, 403):
+        return _line(False, "Direct Line", f"terjangkau, tetapi secret ditolak ({r.status_code})")
+    return _line(False, "Direct Line", f"status {r.status_code}: {r.text[:150]}")
+
+
+def check_app_import() -> bool:
+    try:
+        importlib.import_module("main")
+    except Exception as exc:
+        tail = traceback.format_exc().strip().splitlines()[-4:]
+        return _line(False, "Import aplikasi", f"{type(exc).__name__}: {exc}\n    " + "\n    ".join(tail))
+    return _line(True, "Import aplikasi", "main.py dan semua modulnya ter-import")
+
+
+def check_agent_reply() -> bool:
+    try:
+        from llm_provider import get_llm
+        started = time.monotonic()
+        reply = get_llm(temperature=0.0).invoke("Balas hanya dengan satu kata: OK")
+        text = str(getattr(reply, "content", reply)).strip()
+    except Exception as exc:
+        return _line(False, "Balasan agent", f"{type(exc).__name__}: {exc}")
+    return _line(True, "Balasan agent", f"{text[:60]!r} dalam {time.monotonic() - started:.0f} s")
+
+
+def main(kirim_pesan: bool = False) -> bool:
+    loaded = prepare()
+    print(f"Secret dari Dataiku: {', '.join(loaded) or '(tidak ada)'}; "
+          f"LLM_PROVIDER={os.environ.get('LLM_PROVIDER')}")
+    results = [check_packages(), check_directline(), check_app_import()]
+    if kirim_pesan and all(results):
+        results.append(check_agent_reply())
+    ok = all(results)
+    print("SIAP: lanjut ke run.main()" if ok else "BELUM SIAP: kirim baris [GAGAL] di atas")
+    return ok
+
+
+if __name__ == "__main__":
+    main()
