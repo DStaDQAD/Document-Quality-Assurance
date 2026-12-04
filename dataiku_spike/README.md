@@ -26,7 +26,8 @@ sementara di server, bukan ke Neon.
    tidak bisa menjangkau GitHub: download ZIP branch `dataiku` dari browser, upload isinya ke
    folder `dqa` di library, lalu tambahkan `dqa` ke Python path library.
 2. **Code env.** Python 3.11 atau 3.12. Isi "Requested packages" dengan isi `requirements.txt`
-   (baris `pytest` boleh dibuang), install, lalu jadikan code env default project ini.
+   (baris `pytest` dan `langchain-ollama` boleh dibuang), tambah `socksio` (server BI punya proxy SOCKS di
+   environment-nya; tanpa socksio httpx menolak jalan), install, lalu jadikan code env default project ini.
 3. **Secret.** Profile, Other credentials (user secrets): tambah `COPILOT_DIRECTLINE_SECRET` berisi
    secret Web channel agent Copilot Studio. Jangan pernah menulis secret di notebook.
 4. **Folder dokumen.** Buat managed folder `dokumen_uji`. Upload satu laporan (.docx atau .pdf) dan

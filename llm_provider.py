@@ -9,7 +9,6 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
-from langchain_ollama import ChatOllama
 
 load_dotenv()
 
@@ -188,6 +187,7 @@ def get_llm(temperature: float = 0.0, callbacks: Callbacks = None) -> BaseChatMo
             **_callback_kwargs(callbacks),
         )
     if LLM_PROVIDER == "ollama":
+        from langchain_ollama import ChatOllama  # local dev only; not installed everywhere (Dataiku)
         return ChatOllama(
             model=OLLAMA_MODEL,
             temperature=temperature,

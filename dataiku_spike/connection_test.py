@@ -9,6 +9,7 @@ Nothing from any document is sent: the Direct Line check only opens an empty con
 import importlib
 import os
 import platform
+import re
 import time
 import traceback
 
@@ -18,11 +19,28 @@ from dataiku_spike.setup_env import prepare
 PACKAGES = {
     "fastapi": "fastapi", "langchain_core": "langchain-core", "langchain": "langchain",
     "langchain_openai": "langchain-openai", "langchain_google_genai": "langchain-google-genai",
-    "langchain_groq": "langchain-groq", "langchain_ollama": "langchain-ollama",
+    "langchain_groq": "langchain-groq",
     "pydantic": "pydantic", "httpx": "httpx", "openpyxl": "openpyxl", "xlrd": "xlrd",
     "pypdf": "pypdf", "pypdfium2": "pypdfium2", "PIL": "Pillow", "phunspell": "phunspell",
     "yaml": "PyYAML", "sqlalchemy": "SQLAlchemy", "multipart": "python-multipart",
 }
+PROXY_VARS = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy",
+              "NO_PROXY", "no_proxy")
+
+
+def _masked(url: str) -> str:
+    """A proxy URL without any user:password in it."""
+    return re.sub(r"//[^/@]*@", "//***@", url)
+
+
+def proxy_line() -> None:
+    found = [f"{n}={_masked(os.environ[n])}" for n in PROXY_VARS if os.environ.get(n)]
+    print("Proxy: " + ("; ".join(found) if found else "(tidak ada)"))
+    if any(os.environ.get(n, "").lower().startswith("socks") for n in PROXY_VARS):
+        try:
+            importlib.import_module("socksio")
+        except ImportError:
+            print("  Ada proxy SOCKS: tambahkan package socksio ke code env")
 
 
 def _line(ok: bool, label: str, detail: str = "") -> bool:
@@ -91,6 +109,7 @@ def main(kirim_pesan: bool = False) -> bool:
     loaded = prepare()
     print(f"Secret dari Dataiku: {', '.join(loaded) or '(tidak ada)'}; "
           f"LLM_PROVIDER={os.environ.get('LLM_PROVIDER')}")
+    proxy_line()
     results = [check_packages(), check_directline(), check_app_import()]
     if kirim_pesan and all(results):
         results.append(check_agent_reply())
