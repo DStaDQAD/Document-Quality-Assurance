@@ -74,8 +74,8 @@ Cukup itu; isi dokumen dan angka tabel BI tidak perlu dikirim.
 ## Webapp (aplikasi lengkap seperti di Render)
 
 Backend Flask milik Dataiku meneruskan semua request ke aplikasi FastAPI yang sama dengan Render
-(`dataiku_spike/webapp.py`). Login aplikasi mati; yang boleh membuka webapp diatur oleh izin
-project Dataiku.
+(`dataiku_spike/webapp.py`). Yang boleh membuka webapp diatur oleh izin project Dataiku; kotak
+login aplikasi hanya muncul kalau `APP_USERNAME` dan `APP_PASSWORD` diisi (langkah 5).
 
 1. **Secret untuk backend.** Backend tidak bisa memakai getpass. Simpan secret di project:
    menu `...` di bar atas, **Variables**, kolom **Local variables**:
@@ -102,8 +102,15 @@ project Dataiku.
      `[dqa] setting dari Dataiku: COPILOT_DIRECTLINE_SECRET` kalau secret terbaca.
 4. Buka tab **View**. Halaman pemeriksa yang sama dengan Render muncul di dalam Dataiku.
 
+5. **Login (opsional), sama seperti Render.** Tambahkan ke Local variables yang sama:
+   `"APP_USERNAME": "<user utama>", "APP_PASSWORD": "<password>"`. Akun tamu (tanpa Pengaturan)
+   memakai `"APP_USERS"` dengan format yang sama seperti di Render (hash dari
+   `tools/hash_password.py`). Restart backend; log backend menulis nama setting yang terbaca, tidak
+   pernah nilainya. Password utama tersimpan apa adanya di Local variables, jadi anggota project
+   yang bisa membuka Variables bisa membacanya.
+
 Setelah Reset all from HEAD, backend perlu di-restart supaya kode baru terpakai.
 
-Yang belum diketahui sampai dicoba: apakah progress pemeriksaan tampil langsung atau baru muncul
-di akhir (tergantung server Dataiku menahan streaming atau tidak), dan batas ukuran upload serta
-batas waktu request di proxy Dataiku.
+Sudah dicoba di Dataiku BI (Desember 2026): pemeriksaan lewat webapp berhasil dan tersimpan di
+Riwayat. Belum diketahui: batas ukuran upload dan batas waktu request di proxy Dataiku untuk laporan
+besar.

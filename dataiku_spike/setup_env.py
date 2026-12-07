@@ -8,8 +8,9 @@ LLM_PROVIDER and the keys when it is first imported), so this has to run first:
 2. the Dataiku user secrets (Profile > Other credentials) become environment variables, and,
    for what they lack, the project variables (a webapp backend cannot ask for a secret the way a
    notebook can with getpass), so a key is never written into a notebook or a webapp;
-3. the defaults for Dataiku: the Copilot Studio agent as the model, no login gate (Dataiku's own
-   project permissions decide who opens the app), and the check history (Riwayat and Pengaturan
+3. the defaults for Dataiku: the Copilot Studio agent as the model, the app's own login box only
+   when APP_USERNAME and APP_PASSWORD are set in Dataiku (otherwise Dataiku's project permissions
+   alone decide who opens the app), and the check history (Riwayat and Pengaturan
    share it) in a SQLite file: in a managed folder when one is named, so it outlives a restart,
    otherwise in a temp folder. Never Neon: the BI proxy carries HTTP, not Postgres.
 """
@@ -25,6 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SECRET_NAMES = (
     "COPILOT_DIRECTLINE_SECRET", "COPILOT_DIRECTLINE_URL", "COPILOT_TIMEOUT_S",
     "COPILOT_MAX_ATTEMPTS", "LLM_PROVIDER", "HISTORY_DATABASE_URL", "AI_REVIEW",
+    # The login gate, as on Render: on only when both APP_USERNAME and APP_PASSWORD are set.
+    "APP_USERNAME", "APP_PASSWORD", "APP_USERS", "SESSION_SECRET",
 )
 HISTORY_FILE = "riwayat.db"
 
@@ -81,9 +84,11 @@ def prepare(history_folder: Optional[str] = None) -> List[str]:
             os.environ[name] = value
             loaded.append(name)
     os.environ.setdefault("LLM_PROVIDER", "copilot")
-    # Empty, not unset: load_dotenv() in the app never overrides a variable that exists.
-    os.environ["APP_USERNAME"] = ""
-    os.environ["APP_PASSWORD"] = ""
+    # No login unless Dataiku set one. Empty, not unset: load_dotenv() in the app never overrides
+    # a variable that exists.
+    for name in ("APP_USERNAME", "APP_PASSWORD"):
+        if name not in loaded:
+            os.environ[name] = ""
     if not os.environ.get("HISTORY_DATABASE_URL"):
         os.environ["HISTORY_DATABASE_URL"] = _history_url(history_folder)
     _done = True

@@ -107,3 +107,44 @@ def test_webapp_keeps_dataikus_own_paths_and_serves_the_checker_under_app(monkey
     page = client.get("/app/").get_data(as_text=True)
     assert 'fetch("api/' in page or "fetch(`api/" in page
     assert '"/api/' not in page and "`/api/" not in page
+
+
+LOGIN_NAMES = ("APP_USERNAME", "APP_PASSWORD", "APP_USERS", "SESSION_SECRET")
+
+
+@pytest.mark.parametrize("settings, gate", [
+    ({"APP_USERNAME": "admin", "APP_PASSWORD": "rahasia"}, ("admin", "rahasia")),
+    ({}, ("", "")),
+])
+def test_prepare_turns_the_login_on_only_when_dataiku_sets_it(monkeypatch, settings, gate):
+    for name in LOGIN_NAMES:  # registered with monkeypatch so prepare's writes are undone
+        monkeypatch.setenv(name, "")
+    monkeypatch.setenv("HISTORY_DATABASE_URL", "sqlite://")
+    monkeypatch.setattr(setup_env, "_done", False)
+    monkeypatch.setattr(setup_env, "_dataiku_settings", lambda: dict(settings))
+
+    loaded = setup_env.prepare()
+
+    assert (setup_env.os.environ["APP_USERNAME"], setup_env.os.environ["APP_PASSWORD"]) == gate
+    assert set(loaded) == set(settings)  # names only, and only what Dataiku gave
+
+
+def test_webapp_login_box_works_under_app(monkeypatch):
+    flask = pytest.importorskip("flask")
+    pytest.importorskip("a2wsgi")
+    from dataiku_spike import webapp
+
+    monkeypatch.setattr(setup_env, "_done", True)
+    monkeypatch.setenv("APP_USERNAME", "admin")
+    monkeypatch.setenv("APP_PASSWORD", "rahasia")
+    backend = flask.Flask("dataiku_backend", static_folder=None)
+    webapp.mount(backend, riwayat_folder=None)
+    client = backend.test_client()
+
+    assert client.get("/app/api/auth-status").get_json()["authenticated"] is False
+    assert client.get("/app/api/settings").status_code == 401
+    assert client.post("/app/api/login", data={"username": "admin", "password": "salah"}).status_code == 401
+    assert client.post("/app/api/login", data={"username": "admin", "password": "rahasia"}).status_code == 200
+    # The session cookie rides on the next call made under the same /app/ prefix.
+    status = client.get("/app/api/auth-status").get_json()
+    assert status["authenticated"] is True and status["settings"] is True
