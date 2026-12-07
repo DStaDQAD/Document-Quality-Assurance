@@ -92,9 +92,12 @@ project Dataiku.
      ```
    - Tab **JS**, ganti seluruh isinya dengan:
      ```javascript
-     window.location.replace(getWebAppBackendUrl('/'));
+     window.location.replace(typeof getWebAppBackendUrl === 'function'
+                             ? getWebAppBackendUrl('/app/') : 'app/');
      ```
    - Tab **HTML** dan **CSS**: kosongkan.
+   - Pemeriksa dilayani di `/app/` backend; `/`, `/static/` dan `/html_app/` tetap milik Dataiku
+     (Dataiku 14 melayani halaman webapp dari backend itu sendiri).
    - Save, lalu **Start backend** (atau Restart backend). Log backend menulis
      `[dqa] setting dari Dataiku: COPILOT_DIRECTLINE_SECRET` kalau secret terbaca.
 4. Buka tab **View**. Halaman pemeriksa yang sama dengan Render muncul di dalam Dataiku.
