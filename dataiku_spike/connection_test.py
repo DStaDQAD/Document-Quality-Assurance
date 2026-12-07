@@ -24,6 +24,7 @@ PACKAGES = {
     "pypdf": "pypdf", "pypdfium2": "pypdfium2", "PIL": "Pillow", "phunspell": "phunspell",
     "yaml": "PyYAML", "sqlalchemy": "SQLAlchemy", "multipart": "python-multipart",
     "a2wsgi": "a2wsgi",  # the webapp only
+    "flask": "flask",  # the webapp backend (Dataiku runs it with the code env's Flask)
 }
 PROXY_VARS = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy",
               "NO_PROXY", "no_proxy")
