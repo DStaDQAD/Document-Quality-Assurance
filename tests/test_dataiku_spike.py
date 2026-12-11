@@ -148,3 +148,21 @@ def test_webapp_login_box_works_under_app(monkeypatch):
     # The session cookie rides on the next call made under the same /app/ prefix.
     status = client.get("/app/api/auth-status").get_json()
     assert status["authenticated"] is True and status["settings"] is True
+
+
+def test_prepare_takes_any_provider_setting_and_never_overwrites_the_process(monkeypatch):
+    for name in LOGIN_NAMES + ("LLM_PROVIDER", "OPENSCALE_API_KEY", "OPENSCALE_MODEL"):
+        monkeypatch.setenv(name, "")
+    monkeypatch.setenv("HISTORY_DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy:8080")
+    monkeypatch.setattr(setup_env, "_done", False)
+    monkeypatch.setattr(setup_env, "_dataiku_settings", lambda: {
+        "LLM_PROVIDER": "openscale", "OPENSCALE_API_KEY": "sk-x", "OPENSCALE_MODEL": "m",
+        "HTTPS_PROXY": "http://lain:1", "nama_biasa": "x"})
+
+    loaded = setup_env.prepare()
+
+    assert loaded == ["LLM_PROVIDER", "OPENSCALE_API_KEY", "OPENSCALE_MODEL"]
+    assert setup_env.os.environ["OPENSCALE_API_KEY"] == "sk-x"
+    assert setup_env.os.environ["HTTPS_PROXY"] == "http://proxy:8080"
+    assert "nama_biasa" not in setup_env.os.environ

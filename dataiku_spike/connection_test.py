@@ -2,7 +2,7 @@
 
     from dataiku_spike.connection_test import main
     main()                    # packages, Direct Line reachable, the app imports
-    main(kirim_pesan=True)    # also one tiny message to the Copilot agent (costs a few credits)
+    main(kirim_pesan=True)    # also one tiny message to the model of LLM_PROVIDER (costs a little)
 
 Nothing from any document is sent: the Direct Line check only opens an empty conversation.
 """
@@ -64,6 +64,8 @@ def check_packages() -> bool:
 
 def check_directline() -> bool:
     import httpx
+    if os.environ.get("LLM_PROVIDER", "copilot").lower() != "copilot":
+        return _line(True, "Direct Line", "dilewati, provider bukan copilot (cek dengan kirim_pesan=True)")
     secret = os.environ.get("COPILOT_DIRECTLINE_SECRET", "")
     if not secret:
         return _line(False, "Direct Line", "COPILOT_DIRECTLINE_SECRET belum ada di user secrets "
@@ -103,13 +105,13 @@ def check_agent_reply() -> bool:
         reply = get_llm(temperature=0.0).invoke("Balas hanya dengan satu kata: OK")
         text = str(getattr(reply, "content", reply)).strip()
     except Exception as exc:
-        return _line(False, "Balasan agent", f"{type(exc).__name__}: {exc}")
-    return _line(True, "Balasan agent", f"{text[:60]!r} dalam {time.monotonic() - started:.0f} s")
+        return _line(False, "Balasan model", f"{type(exc).__name__}: {exc}")
+    return _line(True, "Balasan model", f"{text[:60]!r} dalam {time.monotonic() - started:.0f} s")
 
 
 def main(kirim_pesan: bool = False) -> bool:
     loaded = prepare()
-    print(f"Secret dari Dataiku: {', '.join(loaded) or '(tidak ada)'}; "
+    print(f"Setting dari Dataiku: {', '.join(loaded) or '(tidak ada)'}; "
           f"LLM_PROVIDER={os.environ.get('LLM_PROVIDER')}")
     proxy_line()
     results = [check_packages(), check_directline(), check_app_import()]

@@ -109,6 +109,14 @@ login aplikasi hanya muncul kalau `APP_USERNAME` dan `APP_PASSWORD` diisi (langk
    pernah nilainya. Password utama tersimpan apa adanya di Local variables, jadi anggota project
    yang bisa membuka Variables bisa membacanya.
 
+6. **Provider LLM lain (opsional), sama seperti Render.** Semua Local variables yang namanya huruf
+   besar (gaya environment variable) ikut disalin, jadi isi nama yang sama dengan di Render, misalnya
+   `"LLM_PROVIDER": "openscale", "OPENSCALE_API_KEY": "<key>"`, atau `google` + `GOOGLE_API_KEY`,
+   `openai` + `OPENAI_API_KEY`. Tanpa `LLM_PROVIDER`, yang dipakai tetap `copilot`. Variable yang
+   sudah ada di proses (PATH, proxy) tidak pernah ditimpa. Sebelum dipakai, cek dari notebook bahwa
+   server bisa menjangkau API provider itu lewat proxy BI: `main(kirim_pesan=True)` di
+   `connection_test` mengirim satu pesan pendek ke provider yang aktif.
+
 Setelah Reset all from HEAD, backend perlu di-restart supaya kode baru terpakai.
 
 Sudah dicoba di Dataiku BI (Desember 2026): pemeriksaan lewat webapp berhasil dan tersimpan di

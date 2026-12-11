@@ -15,6 +15,7 @@ LLM_PROVIDER and the keys when it is first imported), so this has to run first:
    otherwise in a temp folder. Never Neon: the BI proxy carries HTTP, not Postgres.
 """
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -22,13 +23,12 @@ from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Settings copied from Dataiku into the environment when present.
-SECRET_NAMES = (
-    "COPILOT_DIRECTLINE_SECRET", "COPILOT_DIRECTLINE_URL", "COPILOT_TIMEOUT_S",
-    "COPILOT_MAX_ATTEMPTS", "LLM_PROVIDER", "HISTORY_DATABASE_URL", "AI_REVIEW",
-    # The login gate, as on Render: on only when both APP_USERNAME and APP_PASSWORD are set.
-    "APP_USERNAME", "APP_PASSWORD", "APP_USERS", "SESSION_SECRET",
-)
+# Settings copied from Dataiku into the environment: every name written like an environment variable
+# (upper case, digits, "_"), the same names Render uses: LLM_PROVIDER and the provider's key and
+# model (COPILOT_DIRECTLINE_SECRET, OPENSCALE_API_KEY, GOOGLE_API_KEY, OPENAI_API_KEY, ...), the login
+# (APP_USERNAME, APP_PASSWORD, APP_USERS), AI_REVIEW, HISTORY_DATABASE_URL. A variable the process
+# already has (PATH, the proxy) is never overwritten.
+SETTING_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 HISTORY_FILE = "riwayat.db"
 
 _done = False
@@ -49,9 +49,9 @@ def _dataiku_settings() -> Dict[str, str]:
         print(f"[PERINGATAN] User secrets Dataiku tidak bisa dibaca: {exc}")
     try:
         variables = dataiku.get_custom_variables()
-        for name in SECRET_NAMES:
-            if not found.get(name) and variables.get(name):
-                found[name] = str(variables[name])
+        for name, value in variables.items():
+            if SETTING_NAME.match(str(name)) and not found.get(name) and value not in (None, ""):
+                found[name] = str(value)
     except Exception as exc:
         print(f"[PERINGATAN] Project variables tidak bisa dibaca: {exc}")
     return found
@@ -78,9 +78,9 @@ def prepare(history_folder: Optional[str] = None) -> List[str]:
         return []
     loaded = []
     settings = _dataiku_settings()
-    for name in SECRET_NAMES:
-        value = (settings.get(name) or "").strip()
-        if value and not os.environ.get(name):
+    for name in sorted(settings):
+        value = str(settings[name] or "").strip()
+        if SETTING_NAME.match(name) and value and not os.environ.get(name):
             os.environ[name] = value
             loaded.append(name)
     os.environ.setdefault("LLM_PROVIDER", "copilot")
