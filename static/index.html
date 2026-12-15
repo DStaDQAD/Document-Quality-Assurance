@@ -248,6 +248,21 @@ select { cursor: pointer; }
 /* The input draws no ring of its own; the whole toolbar shows where the focus is. */
 .history-toolbar:focus-within { box-shadow: inset 0 0 0 2px var(--blue-400); }
 .history-legend { flex-shrink: 0; font-size: 12px; color: var(--text-400); white-space: nowrap; }
+/* Ekspor / Impor Riwayat: the main account's, at the right end of the search bar. */
+.history-transfer { display: flex; gap: 6px; flex-shrink: 0; }
+.history-transfer[hidden], .history-transfer-btn[hidden] { display: none; }
+.history-transfer-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--white); color: var(--text-500);
+  border: 1px solid var(--border); border-radius: var(--r);
+  padding: 4px 10px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.history-transfer-btn:hover { color: var(--blue-400); border-color: var(--blue-400); }
+.history-transfer-btn:disabled { opacity: 0.6; cursor: progress; }
+.history-toolbar .history-transfer-btn .material-symbols-outlined { font-size: 16px; color: inherit; }
+.history-transfer-note { font-size: 12px; margin: 8px 18px 0; }
+.history-transfer-note.is-ok { color: var(--green-700); }
+.history-transfer-note.is-error { color: var(--red-700); }
 .history-legend .is-match { color: #15803D; }
 .history-legend .is-mismatch { color: #DC2626; }
 .history-legend .is-unverified { color: #B45309; }
@@ -1542,7 +1557,19 @@ body.auth-locked .app {
           <span class="material-symbols-outlined">search</span>
           <input type="search" id="history-search" placeholder="Cari nama dokumen atau pemeriksa"
                  aria-label="Cari di History menurut nama dokumen atau pemeriksa">
+          <!-- Main account only (auth-status history_export / history_import). Import only adds
+               the checks this Riwayat lacks; Render shows Ekspor only. -->
+          <span class="history-transfer" id="history-transfer" hidden>
+            <button type="button" class="history-transfer-btn" id="history-export" hidden
+                    title="Unduh seluruh Riwayat (QA Konsistensi dan QA Terjemahan) sebagai satu file .db">
+              <span class="material-symbols-outlined">download</span>Ekspor</button>
+            <button type="button" class="history-transfer-btn" id="history-import" hidden
+                    title="Tambahkan Riwayat dari file ekspor Render (.db); yang sudah ada tidak diubah">
+              <span class="material-symbols-outlined">upload</span>Impor</button>
+            <input type="file" id="history-import-file" accept=".db" hidden>
+          </span>
         </div>
+        <div class="history-transfer-note" id="history-transfer-note" role="status" hidden></div>
         <div class="history-filters">
           <select id="history-publication" aria-label="Filter publikasi">
             <option value="">Semua publikasi</option>
@@ -4685,6 +4712,67 @@ body.auth-locked .app {
   // whether a login is required; if so and we're not authenticated, show the
   // login form. A successful /api/login sets the session cookie, and we lift
   // the blur in place (no page navigation).
+  (function initHistoryTransfer() {
+    const note = document.getElementById("history-transfer-note");
+    const exportBtn = document.getElementById("history-export");
+    const importBtn = document.getElementById("history-import");
+    const fileInput = document.getElementById("history-import-file");
+    function say(text, kind) {
+      note.textContent = text;
+      note.className = "history-transfer-note" + (kind ? " is-" + kind : "");
+      note.hidden = !text;
+    }
+    async function detailOf(resp) {
+      try { return (await resp.json()).detail || ""; } catch (_) { return ""; }
+    }
+    exportBtn.addEventListener("click", async () => {
+      exportBtn.disabled = true;
+      say("Menyiapkan file Riwayat…");
+      try {
+        const resp = await fetch("api/history-export");
+        if (!resp.ok) throw new Error(await detailOf(resp) || "Ekspor gagal (" + resp.status + ").");
+        const name = (/filename="([^"]+)"/.exec(resp.headers.get("content-disposition") || "") || [])[1]
+          || "riwayat.db";
+        const url = URL.createObjectURL(await resp.blob());
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        say("File " + name + " diunduh. Impor file ini di Riwayat aplikasi Dataiku.", "ok");
+      } catch (err) {
+        say(err.message || "Ekspor gagal.", "error");
+      } finally {
+        exportBtn.disabled = false;
+      }
+    });
+    importBtn.addEventListener("click", () => { fileInput.value = ""; fileInput.click(); });
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      importBtn.disabled = true;
+      say("Mengimpor " + file.name + "…");
+      try {
+        const body = new FormData();
+        body.append("file", file);
+        const resp = await fetch("api/history-import", { method: "POST", body });
+        if (!resp.ok) throw new Error(await detailOf(resp) || "Impor gagal (" + resp.status + ").");
+        const out = await resp.json();
+        const c = out.checks || { added: 0, existing: 0 };
+        const t = out.translation_checks || { added: 0, existing: 0 };
+        say(`Selesai: ${c.added} QA Konsistensi dan ${t.added} QA Terjemahan ditambahkan; `
+          + `${c.existing + t.existing} sudah ada dan tidak diubah.`, "ok");
+        loadHistory(true);
+      } catch (err) {
+        say(err.message || "Impor gagal.", "error");
+      } finally {
+        importBtn.disabled = false;
+      }
+    });
+  })();
+
   (function initAuthGate() {
     const gate = document.getElementById("auth-gate");
     const form = document.getElementById("auth-form");
@@ -4700,6 +4788,12 @@ body.auth-locked .app {
       document.querySelectorAll("[data-manage-checkers]").forEach((b) => { b.hidden = !canOpenSettings; });
       // Logout only where there is a login to end.
       document.getElementById("logout-btn").hidden = !(status.auth_required && status.authenticated);
+      // Ekspor / Impor Riwayat: the main account only; Impor only where the server takes it in.
+      const canExport = status.history_export === true;
+      const canImport = status.history_import === true;
+      document.getElementById("history-export").hidden = !canExport;
+      document.getElementById("history-import").hidden = !canImport;
+      document.getElementById("history-transfer").hidden = !(canExport || canImport);
     }
     document.getElementById("logout-btn").addEventListener("click", async () => {
       try { await fetch("api/logout", { method: "POST" }); } catch (_) { /* the reload asks again */ }
