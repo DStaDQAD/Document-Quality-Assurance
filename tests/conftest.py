@@ -62,6 +62,9 @@ def _isolated_history_db(tmp_path, monkeypatch):
     history (a local history.db, or Neon when .env sets HISTORY_DATABASE_URL)."""
     import check_history
     monkeypatch.setenv("HISTORY_DATABASE_URL", f"sqlite:///{(tmp_path / 'history.db').as_posix()}")
+    # Off, and restored after the test even when the Dataiku setup turns it on with setdefault.
+    monkeypatch.setenv("HISTORY_IMPORT", "")
+    monkeypatch.delenv("HISTORY_IMPORT")
     check_history.reset_engine()
     yield
     check_history.reset_engine()

@@ -59,9 +59,10 @@ import logging
 import os
 import re
 import secrets
+import tempfile
 import time
 from collections import OrderedDict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
@@ -326,8 +327,10 @@ async def auth_status(request: Request) -> dict:
     """Lets the shell decide whether to show the login overlay. Open endpoint."""
     user = _session_user(request.cookies.get(SESSION_COOKIE, ""))
     authed = (not _auth_enabled()) or user is not None
+    main_account = authed and _may_open_settings(user)
     return {"auth_required": _auth_enabled(), "authenticated": authed,
-            "settings": authed and _may_open_settings(user)}
+            "settings": main_account, "history_export": main_account,
+            "history_import": main_account and check_history.history_import_enabled()}
 
 
 @app.post("/api/login")
@@ -1221,6 +1224,73 @@ async def get_history_endpoint(check_id: str) -> JSONResponse:
         raise HTTPException(status_code=404, detail="Pengecekan ini tidak ada di History.")
     summary, result = entry
     return JSONResponse({"summary": summary.model_dump(mode="json"), "result": result})
+
+
+# ── Ekspor / Impor Riwayat: the whole history as a SQLite file, for the main account only.
+# Render exports; an installation with HISTORY_IMPORT on (Dataiku) adds such a file to its own
+# history, never changing or deleting a check (check_history.merge_from_sqlite).
+
+HISTORY_IMPORT_MAX_BYTES = 500 * 1024 * 1024
+_MAIN_ACCOUNT_ONLY = "Hanya akun utama yang bisa mengekspor atau mengimpor Riwayat."
+
+
+def _require_main_account(request: Request) -> None:
+    if not _may_open_settings(_session_user(request.cookies.get(SESSION_COOKIE, ""))):
+        raise HTTPException(status_code=403, detail=_MAIN_ACCOUNT_ONLY)
+
+
+def _remove_quietly(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+@app.get("/api/history-export")
+async def history_export_endpoint(request: Request) -> FileResponse:
+    """The whole Riwayat (Verifikasi and Cek Terjemahan, results included) as a SQLite file."""
+    _require_main_account(request)
+    fd, path = tempfile.mkstemp(suffix=".db", prefix="riwayat_")
+    os.close(fd)
+    _remove_quietly(path)  # SQLite makes the file itself
+    try:
+        await asyncio.to_thread(check_history.export_to_sqlite, Path(path))
+    except Exception as exc:
+        _remove_quietly(path)
+        logger.warning("History export failed", exc_info=True)
+        raise HTTPException(status_code=503, detail=_HISTORY_UNAVAILABLE) from exc
+    from starlette.background import BackgroundTask
+    day = (datetime.now(timezone.utc) + timedelta(hours=7)).date().isoformat()  # WIB
+    return FileResponse(path, media_type="application/vnd.sqlite3", filename=f"riwayat_{day}.db",
+                        background=BackgroundTask(_remove_quietly, path))
+
+
+@app.post("/api/history-import")
+async def history_import_endpoint(request: Request, file: UploadFile = File(...)) -> dict:
+    """Add a Riwayat export to this history: only the checks it lacks; nothing is changed or
+    deleted. Off unless HISTORY_IMPORT is on (Dataiku)."""
+    _require_main_account(request)
+    if not check_history.history_import_enabled():
+        raise HTTPException(status_code=403, detail="Impor Riwayat tidak tersedia di aplikasi ini.")
+    fd, path = tempfile.mkstemp(suffix=".db", prefix="riwayat_impor_")
+    try:
+        size = 0
+        with os.fdopen(fd, "wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > HISTORY_IMPORT_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="File terlalu besar untuk ekspor Riwayat.")
+                out.write(chunk)
+        try:
+            counts = await asyncio.to_thread(check_history.merge_from_sqlite, Path(path))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            logger.warning("History import failed", exc_info=True)
+            raise HTTPException(status_code=503, detail=_HISTORY_UNAVAILABLE) from exc
+    finally:
+        _remove_quietly(path)
+    return {name: {"added": added, "existing": existing} for name, (added, existing) in counts.items()}
 
 
 # ── Cek Terjemahan: an English publication against its Indonesian version (translation_llm.py).

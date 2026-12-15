@@ -445,3 +445,95 @@ def get_translation_check(check_id: str) -> Optional[Tuple[TranslationCheckSumma
     if row is None:
         return None
     return _translation_summary(row), _ungz(row.result_gz, check_id)
+
+
+# ── Moving the Riwayat between installations (Render to Dataiku): a SQLite file in this module's
+# own table layout. Export copies every check as stored; import adds only the ids it lacks, so
+# nothing is ever changed or deleted and the same file can be imported twice.
+
+_TRANSFER_TABLES = (checks, translation_checks)
+_TRANSFER_BATCH = 50
+SQLITE_HEADER = b"SQLite format 3\x00"
+
+
+def history_import_enabled() -> bool:
+    """HISTORY_IMPORT=1/on/true lets the main account add an exported Riwayat to this one. Off
+    unless set: Render only exports (its history never takes in Dataiku's); the Dataiku setup
+    turns it on."""
+    return os.getenv("HISTORY_IMPORT", "").strip().lower() in ("1", "on", "true", "yes")
+
+
+def _copy_rows(source: Engine, target: Engine, table: Table, ids: List[str]) -> None:
+    for start in range(0, len(ids), _TRANSFER_BATCH):
+        chunk = ids[start:start + _TRANSFER_BATCH]
+        with source.connect() as conn:
+            rows = [dict(r._mapping) for r in conn.execute(
+                select(*table.columns).where(table.c.id.in_(chunk)))]
+        if rows:
+            with target.begin() as conn:
+                conn.execute(table.insert(), rows)
+
+
+def export_to_sqlite(path: Path) -> Dict[str, int]:
+    """Write the whole Riwayat (checks and translation checks, results included) to a new SQLite
+    file at `path`, in batches so a large history never sits in memory at once. Returns the row
+    count per table."""
+    target = create_engine(f"sqlite:///{Path(path).as_posix()}")
+    counts: Dict[str, int] = {}
+    try:
+        _metadata.create_all(target, tables=list(_TRANSFER_TABLES))
+        source = _get_engine()
+        for table in _TRANSFER_TABLES:
+            with source.connect() as conn:
+                ids = list(conn.execute(select(table.c.id).order_by(table.c.created_at)).scalars())
+            _copy_rows(source, target, table, ids)
+            counts[table.name] = len(ids)
+    finally:
+        target.dispose()
+    return counts
+
+
+def merge_from_sqlite(path: Path) -> Dict[str, Tuple[int, int]]:
+    """Add every check in the SQLite export at `path` whose id this Riwayat lacks. Returns
+    {table: (added, already there)}. Raises ValueError for a file that is not a Riwayat export."""
+    path = Path(path)
+    with open(path, "rb") as f:
+        if f.read(len(SQLITE_HEADER)) != SQLITE_HEADER:
+            raise ValueError("File ini bukan ekspor Riwayat (bukan database SQLite).")
+    source = create_engine(f"sqlite:///{path.as_posix()}")
+    counts: Dict[str, Tuple[int, int]] = {}
+    try:
+        found = inspect(source)
+        names = set(found.get_table_names())
+        if checks.name not in names:
+            raise ValueError("File ini bukan ekspor Riwayat (tabel pemeriksaan tidak ada).")
+        target = _get_engine()
+        for table in _TRANSFER_TABLES:
+            if table.name not in names:
+                counts[table.name] = (0, 0)
+                continue
+            have_cols = {c["name"] for c in found.get_columns(table.name)}
+            required = {c.name for c in table.columns if not c.nullable}
+            if not required <= have_cols:
+                raise ValueError("File ini bukan ekspor Riwayat (kolom tidak lengkap).")
+            columns = [c for c in table.columns if c.name in have_cols]
+            with source.connect() as conn:
+                ids = list(conn.execute(select(table.c.id)).scalars())
+            with target.connect() as conn:
+                have = set(conn.execute(select(table.c.id)).scalars())
+            new_ids = [i for i in ids if i not in have]
+            for start in range(0, len(new_ids), _TRANSFER_BATCH):
+                chunk = new_ids[start:start + _TRANSFER_BATCH]
+                with source.connect() as conn:
+                    rows = [dict(r._mapping) for r in conn.execute(
+                        select(*columns).where(table.c.id.in_(chunk)))]
+                with target.begin() as conn:
+                    conn.execute(table.insert(), rows)
+            counts[table.name] = (len(new_ids), len(ids) - len(new_ids))
+    except ValueError:
+        raise
+    except Exception as exc:  # a damaged or foreign SQLite file
+        raise ValueError(f"File ini tidak bisa dibaca sebagai ekspor Riwayat ({type(exc).__name__}).") from exc
+    finally:
+        source.dispose()
+    return counts
