@@ -250,3 +250,19 @@ def test_a_socks_proxy_or_a_no_proxy_host_is_not_used_for_the_tunnel(monkeypatch
     assert neon_bridge._http_proxy("ep-x.neon.tech") is None
     monkeypatch.setenv("NO_PROXY", "localhost")
     assert neon_bridge._http_proxy("ep-x.neon.tech").hostname == "proxy"
+
+
+def test_the_bridge_trusts_a_company_bundle_first_then_certifis(monkeypatch, tmp_path):
+    import certifi
+    from dataiku_spike import neon_bridge
+
+    used = []
+    monkeypatch.setattr(neon_bridge.ssl, "create_default_context", lambda cafile=None: used.append(cafile))
+    for name in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        monkeypatch.delenv(name, raising=False)
+    neon_bridge.ssl_context()
+    bundle = tmp_path / "bi-ca.pem"
+    bundle.write_text("x")
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(bundle))
+    neon_bridge.ssl_context()
+    assert used == [certifi.where(), str(bundle)]

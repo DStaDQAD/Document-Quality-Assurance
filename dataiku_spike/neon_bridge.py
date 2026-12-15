@@ -13,15 +13,12 @@ gets its own WebSocket. Nothing else in the app changes: only HISTORY_DATABASE_U
 the bridge.
 """
 import base64
-import logging
 import os
 import socket
 import ssl
 import threading
 from typing import Dict, Optional
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
-
-log = logging.getLogger("dqa.neon_bridge")
 
 TIMEOUT = 15
 _bridges: Dict[str, "Bridge"] = {}
@@ -76,6 +73,52 @@ def open_tunnel(host: str, port: int = 443, timeout: float = TIMEOUT) -> socket.
         raise
 
 
+def ssl_context() -> ssl.SSLContext:
+    """Certificates to trust: a bundle named in SSL_CERT_FILE / REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE
+    (a company CA), else certifi's (what httpx uses, so it is in every code env with the app), else
+    the system's. On the BI server the system list is empty ("unable to get local issuer
+    certificate"), while httpx reaches Copilot and OpenAI with certifi's."""
+    for name in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        path = os.environ.get(name)
+        if path and os.path.isfile(path):
+            return ssl.create_default_context(cafile=path)
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def certificate_issuer(host: str) -> str:
+    """Who signed the certificate `host` presents through the proxy, read without trusting it: Neon's
+    own issuer (Let's Encrypt, Google Trust Services) or the company proxy's, when it inspects TLS."""
+    try:
+        raw = open_tunnel(host, 443)
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        with ctx.wrap_socket(raw, server_hostname=host) as tls:
+            der = tls.getpeercert(binary_form=True)
+        return _issuer_of(der)
+    except Exception as exc:
+        return f"tidak terbaca ({type(exc).__name__})"
+
+
+def _issuer_of(der: bytes) -> str:
+    try:
+        from cryptography import x509
+        return x509.load_der_x509_certificate(der).issuer.rfc4514_string()
+    except ImportError:  # no cryptography in the code env: the standard library's own decoder
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
+            f.write(ssl.DER_cert_to_PEM_cert(der))
+        try:
+            issuer = ssl._ssl._test_decode_cert(f.name)["issuer"]
+        finally:
+            os.unlink(f.name)
+        return ", ".join(f"{k}={v}" for rdn in issuer for k, v in rdn)
+
+
 class Bridge:
     """A local listener; every connection to it becomes one WebSocket to wss://<host>/v2."""
 
@@ -95,7 +138,7 @@ class Bridge:
 
         raw = open_tunnel(self.host, 443)
         raw.settimeout(None)
-        return connect(f"wss://{self.host}/v2", sock=raw, ssl=ssl.create_default_context(),
+        return connect(f"wss://{self.host}/v2", sock=raw, ssl=ssl_context(),
                        server_hostname=self.host, open_timeout=TIMEOUT, compression=None,
                        max_size=None, ping_interval=None)
 
@@ -103,8 +146,10 @@ class Bridge:
         try:
             ws = self._open_websocket()
         except Exception as exc:
-            log.warning("Neon lewat WebSocket gagal dibuka: %s", exc)
-            print(f"[dqa] Riwayat: koneksi ke Neon lewat port 443 gagal: {exc}")
+            detail = str(exc)
+            if isinstance(exc, ssl.SSLCertVerificationError):
+                detail += f"; sertifikat diterbitkan oleh: {certificate_issuer(self.host)}"
+            print(f"[dqa] Riwayat: koneksi ke Neon lewat port 443 gagal: {detail}")
             client.close()
             return
 
