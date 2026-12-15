@@ -126,7 +126,11 @@ login aplikasi hanya muncul kalau `APP_USERNAME` dan `APP_PASSWORD` diisi (langk
    WebSocket Neon di port 443 (`neon_bridge.py`); tidak ada setting lain. Restart backend, lalu
    cek dari notebook: `main()` di `connection_test` menulis
    `[OK] Riwayat: Neon lewat WebSocket port 443, bersama Render, N pemeriksaan tersimpan`.
-   Isi `riwayat.db` lama tidak ikut pindah. Hasil pemeriksaan dari Dataiku ikut tersimpan di Neon
+   Proxy BI memeriksa isi HTTPS ke Neon dan menandatanganinya ulang dengan sertifikat milik Bank
+   Indonesia, jadi sertifikat itu harus dipercaya: buat managed folder bernama `sertifikat` dan
+   upload sertifikat BI ke situ (`.cer`, `.crt`, atau `.pem`, Base-64 atau biner). Tanpa itu, cek
+   Riwayat gagal dengan `CERTIFICATE_VERIFY_FAILED` dan menyebut penerbit sertifikatnya. Isi
+   `riwayat.db` lama tidak ikut pindah. Hasil pemeriksaan dari Dataiku ikut tersimpan di Neon
    (di luar jaringan BI), sama seperti hasil dari Render.
 
 Setelah Reset all from HEAD, backend perlu di-restart supaya kode baru terpakai.

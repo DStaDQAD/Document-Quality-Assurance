@@ -23,7 +23,7 @@ import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from dataiku_spike.neon_bridge import bridged_url, is_neon
+from dataiku_spike.neon_bridge import EXTRA_CA, bridged_url, is_neon
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,6 +70,21 @@ def _history_url(history_folder: Optional[str]) -> str:
     return f"sqlite:///{path.as_posix()}"
 
 
+CA_FOLDER = "sertifikat"
+CA_SUFFIXES = (".pem", ".crt", ".cer")
+
+
+def _extra_certificates() -> List[str]:
+    """The certificate files in the project's managed folder `sertifikat` (Bank Indonesia's proxy
+    certificate, for the Riwayat on Neon); [] outside Dataiku or without that folder."""
+    try:
+        import dataiku
+        folder = Path(dataiku.Folder(CA_FOLDER).get_path())
+    except Exception:
+        return []
+    return sorted(str(p) for p in folder.rglob("*") if p.suffix.lower() in CA_SUFFIXES and p.is_file())
+
+
 def prepare(history_folder: Optional[str] = None) -> List[str]:
     """Set sys.path and the environment once. Returns the setting names it loaded (never values).
 
@@ -97,6 +112,10 @@ def prepare(history_folder: Optional[str] = None) -> List[str]:
     if not url:
         os.environ["HISTORY_DATABASE_URL"] = _history_url(history_folder)
     elif is_neon(url):
+        certificates = _extra_certificates()
+        if certificates:
+            os.environ[EXTRA_CA] = os.pathsep.join(certificates)
+            print(f"[dqa] sertifikat tambahan: {', '.join(Path(c).name for c in certificates)}")
         os.environ["HISTORY_DATABASE_URL"] = bridged_url(url)
     _done = True
     return loaded

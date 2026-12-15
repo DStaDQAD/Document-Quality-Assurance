@@ -73,20 +73,42 @@ def open_tunnel(host: str, port: int = 443, timeout: float = TIMEOUT) -> socket.
         raise
 
 
+EXTRA_CA = "DQA_EXTRA_CA"  # certificate files to trust as well, os.pathsep-separated (setup_env)
+
+
+def _load_extra(ctx: ssl.SSLContext, path: str) -> None:
+    """A certificate file as exported from a browser or Windows: Base-64 (PEM) or binary (DER)."""
+    data = open(path, "rb").read()
+    if b"-----BEGIN" in data:
+        ctx.load_verify_locations(cadata=data.decode("ascii", errors="ignore"))
+    else:
+        ctx.load_verify_locations(cadata=data)
+
+
 def ssl_context() -> ssl.SSLContext:
-    """Certificates to trust: a bundle named in SSL_CERT_FILE / REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE
-    (a company CA), else certifi's (what httpx uses, so it is in every code env with the app), else
-    the system's. On the BI server the system list is empty ("unable to get local issuer
-    certificate"), while httpx reaches Copilot and OpenAI with certifi's."""
+    """Certificates to trust: a bundle named in SSL_CERT_FILE / REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE,
+    else certifi's (what httpx uses, so it is in every code env with the app), else the system's;
+    plus every file in DQA_EXTRA_CA. On the BI server the system list is empty, and the proxy
+    inspects HTTPS to Neon, re-signing it with Bank Indonesia's own certificate
+    (December 2026): that certificate goes in DQA_EXTRA_CA."""
+    ctx = None
     for name in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
         path = os.environ.get(name)
         if path and os.path.isfile(path):
-            return ssl.create_default_context(cafile=path)
-    try:
-        import certifi
-    except ImportError:
-        return ssl.create_default_context()
-    return ssl.create_default_context(cafile=certifi.where())
+            ctx = ssl.create_default_context(cafile=path)
+            break
+    if ctx is None:
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            ctx = ssl.create_default_context()
+    for path in filter(None, (os.environ.get(EXTRA_CA) or "").split(os.pathsep)):
+        try:
+            _load_extra(ctx, path)
+        except (OSError, ssl.SSLError, ValueError) as exc:
+            print(f"[dqa] sertifikat {os.path.basename(path)} tidak bisa dibaca: {exc}")
+    return ctx
 
 
 def certificate_issuer(host: str) -> str:

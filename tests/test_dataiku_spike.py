@@ -252,17 +252,55 @@ def test_a_socks_proxy_or_a_no_proxy_host_is_not_used_for_the_tunnel(monkeypatch
     assert neon_bridge._http_proxy("ep-x.neon.tech").hostname == "proxy"
 
 
-def test_the_bridge_trusts_a_company_bundle_first_then_certifis(monkeypatch, tmp_path):
+class _FakeContext:
+    def __init__(self, cafile=None):
+        self.cafile, self.extra = cafile, []
+
+    def load_verify_locations(self, cadata=None):
+        if isinstance(cadata, str) and "BEGIN" not in cadata:
+            raise ssl_module().SSLError("bukan sertifikat")
+        self.extra.append(type(cadata).__name__)
+
+
+def ssl_module():
+    import ssl
+    return ssl
+
+
+def test_the_bridge_trusts_a_company_bundle_or_certifis_plus_the_extra_certificates(monkeypatch, tmp_path):
     import certifi
     from dataiku_spike import neon_bridge
 
-    used = []
-    monkeypatch.setattr(neon_bridge.ssl, "create_default_context", lambda cafile=None: used.append(cafile))
-    for name in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+    monkeypatch.setattr(neon_bridge.ssl, "create_default_context", _FakeContext)
+    for name in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", neon_bridge.EXTRA_CA):
         monkeypatch.delenv(name, raising=False)
-    neon_bridge.ssl_context()
-    bundle = tmp_path / "bi-ca.pem"
+    assert neon_bridge.ssl_context().cafile == certifi.where()
+    bundle = tmp_path / "bundle.pem"
     bundle.write_text("x")
     monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(bundle))
-    neon_bridge.ssl_context()
-    assert used == [certifi.where(), str(bundle)]
+    assert neon_bridge.ssl_context().cafile == str(bundle)
+
+    # Bank Indonesia's certificate as a browser exports it: Base-64 (PEM) or binary (DER).
+    (tmp_path / "bi.pem").write_text("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+    (tmp_path / "bi.cer").write_bytes(b"\x30\x82\x01\x00")
+    monkeypatch.setenv(neon_bridge.EXTRA_CA, neon_bridge.os.pathsep.join(
+        [str(tmp_path / "bi.pem"), str(tmp_path / "bi.cer"), str(tmp_path / "hilang.crt")]))
+    ctx = neon_bridge.ssl_context()  # a missing or broken file is reported, never fatal
+    assert ctx.extra == ["str", "bytes"]
+
+
+def test_prepare_hands_the_sertifikat_folder_to_the_bridge(monkeypatch, tmp_path):
+    from dataiku_spike import neon_bridge
+
+    monkeypatch.setattr(neon_bridge, "Bridge", lambda host: type("B", (), {"port": 5555})())
+    monkeypatch.setattr(neon_bridge, "_bridges", {})
+    monkeypatch.setattr(setup_env, "_extra_certificates", lambda: [str(tmp_path / "bi.cer")])
+    for name in LOGIN_NAMES + (neon_bridge.EXTRA_CA,):
+        monkeypatch.setenv(name, "")
+    monkeypatch.setenv("HISTORY_DATABASE_URL", "postgresql://u:p@ep-x.neon.tech/db")
+    monkeypatch.setattr(setup_env, "_done", False)
+    monkeypatch.setattr(setup_env, "_dataiku_settings", lambda: {})
+
+    setup_env.prepare()
+
+    assert setup_env.os.environ[neon_bridge.EXTRA_CA] == str(tmp_path / "bi.cer")
