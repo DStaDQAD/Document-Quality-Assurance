@@ -96,3 +96,25 @@ def test_the_app_shell_has_the_tab_and_the_riwayat_switch():
     html = client.get("/").text
     for piece in ('data-tab="translation"', 'id="panel-translation"', "Cek Terjemahan", 'id="history-kind"'):
         assert piece in html, piece
+
+
+def test_a_pdf_is_read_with_the_tidy_model_and_a_word_file_is_not(monkeypatch):
+    """A PDF's text layer is tidied as in the paired check (pdf_tidy), so a number the layer split
+    is not read as missing on one side; a Word file has no layer to tidy."""
+    import asyncio
+
+    seen = {}
+
+    async def fake_extract(data, vision_llm, text_llm=None, **kwargs):
+        seen["text_llm"] = text_llm
+        return "teks"
+
+    monkeypatch.setattr(main, "extract_narrative_text", fake_extract)
+    monkeypatch.setattr(main, "get_llm", lambda temperature=0.0, **kw: "model-teks")
+
+    assert asyncio.run(main._document_text(b"%PDF-1.7 ...", "laporan.pdf")) == "teks"
+    assert seen["text_llm"] == "model-teks"
+
+    seen.clear()
+    asyncio.run(main._document_text(ID_DOCX, "laporan.docx"))
+    assert seen == {}

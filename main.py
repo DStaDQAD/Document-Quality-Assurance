@@ -1316,7 +1316,14 @@ async def _document_text(data: bytes, filename: str) -> str:
         vision_llm = get_vision_llm()
     except RuntimeError:
         vision_llm = None
-    return await extract_narrative_text(data, vision_llm)
+    # The text layer tidied as in the paired check (pdf_tidy): a number split by the layer
+    # ("Rp10. 448 ,1") is otherwise missing on one side and read as a difference.
+    try:
+        tidy_llm = get_llm(temperature=0.0)
+    except Exception:
+        logger.warning("Model teks tidak tersedia; teks PDF tidak dirapikan", exc_info=True)
+        tidy_llm = None
+    return await extract_narrative_text(data, vision_llm, text_llm=tidy_llm)
 
 
 @app.post("/api/check-translation", response_model=TranslationCheckResponse)

@@ -42,8 +42,9 @@ Tulis ulang teks halaman ini dengan rapi:
 - JANGAN membuang judul bagian, judul grafik atau tabel, catatan kaki, sumber, atau keterangan:
   tulis semuanya, masing-masing sebagai paragraf sendiri.
 JANGAN mengubah, menambah, atau menghapus huruf dan angka di dalam kalimat: hanya spasi dan
-baris baru yang boleh berubah. Jangan menerjemahkan, meringkas, atau memberi komentar. Jawab
-hanya dengan teks yang sudah rapi.
+baris baru yang boleh berubah. Teks bisa berbahasa Inggris (versi Inggris laporan): tulis tetap
+dalam bahasa aslinya. Jangan menerjemahkan, meringkas, atau memberi komentar. Jawab hanya dengan
+teks yang sudah rapi.
 
 TEKS HALAMAN:
 {page}"""
