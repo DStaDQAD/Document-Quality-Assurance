@@ -117,6 +117,18 @@ login aplikasi hanya muncul kalau `APP_USERNAME` dan `APP_PASSWORD` diisi (langk
    server bisa menjangkau API provider itu lewat proxy BI: `main(kirim_pesan=True)` di
    `connection_test` mengirim satu pesan pendek ke provider yang aktif.
 
+7. **Riwayat bersama Render (opsional).** Tanpa setting ini, Riwayat dan Pengaturan Dataiku
+   tersimpan di `riwayat.db` di managed folder `riwayat`, terpisah dari Render. Untuk memakai
+   database Neon yang sama dengan Render, tambahkan **user secret** (Profile, Other credentials,
+   bukan Local variables, karena isinya memuat password) bernama `HISTORY_DATABASE_URL` berisi
+   connection string Neon yang sama dengan di Render (tempel apa adanya, `postgresql://...`).
+   Proxy BI menolak port Postgres (5432) tetapi meneruskan port 443, jadi koneksi otomatis lewat
+   WebSocket Neon di port 443 (`neon_bridge.py`); tidak ada setting lain. Restart backend, lalu
+   cek dari notebook: `main()` di `connection_test` menulis
+   `[OK] Riwayat: Neon lewat WebSocket port 443, bersama Render, N pemeriksaan tersimpan`.
+   Isi `riwayat.db` lama tidak ikut pindah. Hasil pemeriksaan dari Dataiku ikut tersimpan di Neon
+   (di luar jaringan BI), sama seperti hasil dari Render.
+
 Setelah Reset all from HEAD, backend perlu di-restart supaya kode baru terpakai.
 
 Sudah dicoba di Dataiku BI (Desember 2026): pemeriksaan lewat webapp berhasil dan tersimpan di

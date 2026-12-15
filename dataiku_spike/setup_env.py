@@ -12,7 +12,9 @@ LLM_PROVIDER and the keys when it is first imported), so this has to run first:
    when APP_USERNAME and APP_PASSWORD are set in Dataiku (otherwise Dataiku's project permissions
    alone decide who opens the app), and the check history (Riwayat and Pengaturan
    share it) in a SQLite file: in a managed folder when one is named, so it outlives a restart,
-   otherwise in a temp folder. Never Neon: the BI proxy carries HTTP, not Postgres.
+   otherwise in a temp folder. With HISTORY_DATABASE_URL set to the Neon database Render uses,
+   Dataiku and Render share one Riwayat: the BI proxy blocks Postgres's port 5432, so the
+   connection goes over Neon's WebSocket on port 443 (neon_bridge.py).
 """
 import os
 import re
@@ -20,6 +22,8 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional
+
+from dataiku_spike.neon_bridge import bridged_url, is_neon
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -89,7 +93,10 @@ def prepare(history_folder: Optional[str] = None) -> List[str]:
     for name in ("APP_USERNAME", "APP_PASSWORD"):
         if name not in loaded:
             os.environ[name] = ""
-    if not os.environ.get("HISTORY_DATABASE_URL"):
+    url = os.environ.get("HISTORY_DATABASE_URL", "").strip()
+    if not url:
         os.environ["HISTORY_DATABASE_URL"] = _history_url(history_folder)
+    elif is_neon(url):
+        os.environ["HISTORY_DATABASE_URL"] = bridged_url(url)
     _done = True
     return loaded

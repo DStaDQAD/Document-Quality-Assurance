@@ -166,3 +166,87 @@ def test_prepare_takes_any_provider_setting_and_never_overwrites_the_process(mon
     assert setup_env.os.environ["OPENSCALE_API_KEY"] == "sk-x"
     assert setup_env.os.environ["HTTPS_PROXY"] == "http://proxy:8080"
     assert "nama_biasa" not in setup_env.os.environ
+
+
+def test_a_neon_history_url_goes_through_the_websocket_bridge(monkeypatch):
+    from dataiku_spike import neon_bridge
+
+    class FakeBridge:
+        def __init__(self, host):
+            self.host, self.port = host, 5555
+
+    monkeypatch.setattr(neon_bridge, "Bridge", FakeBridge)
+    monkeypatch.setattr(neon_bridge, "_bridges", {})
+    for name in LOGIN_NAMES:
+        monkeypatch.setenv(name, "")
+    monkeypatch.setenv("HISTORY_DATABASE_URL", "")
+    monkeypatch.setattr(setup_env, "_done", False)
+    monkeypatch.setattr(setup_env, "_dataiku_settings", lambda: {"HISTORY_DATABASE_URL": (
+        "postgresql://u:p%40ss@ep-x.ap-southeast-1.aws.neon.tech/neondb"
+        "?sslmode=require&channel_binding=require")})
+
+    setup_env.prepare()
+
+    url = setup_env.os.environ["HISTORY_DATABASE_URL"]
+    assert url == "postgresql://u:p%40ss@127.0.0.1:5555/neondb?sslmode=disable"
+    # Not Neon: left alone.
+    assert neon_bridge.bridged_url("sqlite:///x.db") == "sqlite:///x.db"
+    assert neon_bridge.bridged_url("postgresql://u:p@db.kantor/x") == "postgresql://u:p@db.kantor/x"
+
+
+def _fake_proxy(answer: bytes):
+    """A one-shot HTTP proxy on localhost: records the request, answers `answer`, then echoes."""
+    import socket
+    import threading
+
+    server = socket.create_server(("127.0.0.1", 0))
+    seen = {}
+
+    def run():
+        conn, _ = server.accept()
+        data = b""
+        while b"\r\n\r\n" not in data:
+            data += conn.recv(4096)
+        seen["request"] = data.decode()
+        conn.sendall(answer)
+        try:
+            while chunk := conn.recv(4096):
+                conn.sendall(chunk)
+        finally:
+            conn.close()
+            server.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    return server.getsockname()[1], seen
+
+
+def test_open_tunnel_connects_through_the_https_proxy_and_stops_on_a_refusal(monkeypatch):
+    from dataiku_spike import neon_bridge
+
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    port, seen = _fake_proxy(b"HTTP/1.1 200 Connection established\r\n\r\n")
+    monkeypatch.setenv("HTTPS_PROXY", f"http://user:rah%40sia@127.0.0.1:{port}")
+    sock = neon_bridge.open_tunnel("ep-x.neon.tech", 443, timeout=5)
+    sock.sendall(b"halo")
+    assert sock.recv(4) == b"halo"
+    sock.close()
+    assert seen["request"].startswith("CONNECT ep-x.neon.tech:443 HTTP/1.1\r\n")
+    assert "Proxy-Authorization: Basic dXNlcjpyYWhAc2lh" in seen["request"]  # user:rah@sia
+
+    port, _ = _fake_proxy(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{port}")
+    with pytest.raises(OSError, match="403"):
+        neon_bridge.open_tunnel("ep-x.neon.tech", 5432, timeout=5)
+
+
+def test_a_socks_proxy_or_a_no_proxy_host_is_not_used_for_the_tunnel(monkeypatch):
+    from dataiku_spike import neon_bridge
+
+    monkeypatch.setenv("HTTPS_PROXY", "socks5://127.0.0.1:1")
+    assert neon_bridge._http_proxy("ep-x.neon.tech") is None
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy:8080")
+    monkeypatch.setenv("NO_PROXY", "localhost,.neon.tech")
+    assert neon_bridge._http_proxy("ep-x.neon.tech") is None
+    monkeypatch.setenv("NO_PROXY", "localhost")
+    assert neon_bridge._http_proxy("ep-x.neon.tech").hostname == "proxy"

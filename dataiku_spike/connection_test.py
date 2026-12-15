@@ -1,10 +1,11 @@
-"""Can this Dataiku server run the checker? Four short checks, each printed as one line.
+"""Can this Dataiku server run the checker? Short checks, each printed as one line.
 
     from dataiku_spike.connection_test import main
-    main()                    # packages, Direct Line reachable, the app imports
+    main()                    # packages, Direct Line reachable, the app imports, the Riwayat opens
     main(kirim_pesan=True)    # also one tiny message to the model of LLM_PROVIDER (costs a little)
 
-Nothing from any document is sent: the Direct Line check only opens an empty conversation.
+Nothing from any document is sent: the Direct Line check only opens an empty conversation, and the
+Riwayat check only counts its rows.
 """
 import importlib
 import os
@@ -25,6 +26,7 @@ PACKAGES = {
     "yaml": "PyYAML", "sqlalchemy": "SQLAlchemy", "multipart": "python-multipart",
     "a2wsgi": "a2wsgi",  # the webapp only
     "flask": "flask",  # the webapp backend (Dataiku runs it with the code env's Flask)
+    "websockets": "websockets",  # Riwayat on Neon over port 443 (comes with uvicorn[standard])
 }
 PROXY_VARS = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy",
               "NO_PROXY", "no_proxy")
@@ -109,12 +111,31 @@ def check_agent_reply() -> bool:
     return _line(True, "Balasan model", f"{text[:60]!r} dalam {time.monotonic() - started:.0f} s")
 
 
+def check_riwayat() -> bool:
+    """Where the Riwayat is kept, and that it opens: a read only (a row count), nothing is written."""
+    try:
+        from sqlalchemy import func, select
+
+        import check_history
+        url = check_history.database_url()
+        where = ("Neon lewat WebSocket port 443, bersama Render" if "@127.0.0.1:" in url
+                 else "SQLite di server Dataiku, terpisah dari Render" if url.startswith("sqlite")
+                 else "Postgres")
+        with check_history._get_engine().connect() as conn:
+            rows = conn.execute(select(func.count()).select_from(check_history.checks)).scalar()
+    except Exception as exc:
+        return _line(False, "Riwayat", f"{type(exc).__name__}: {str(exc)[:200]}")
+    return _line(True, "Riwayat", f"{where}, {rows} pemeriksaan tersimpan")
+
+
 def main(kirim_pesan: bool = False) -> bool:
     loaded = prepare()
     print(f"Setting dari Dataiku: {', '.join(loaded) or '(tidak ada)'}; "
           f"LLM_PROVIDER={os.environ.get('LLM_PROVIDER')}")
     proxy_line()
     results = [check_packages(), check_directline(), check_app_import()]
+    if results[-1]:
+        results.append(check_riwayat())
     if kirim_pesan and all(results):
         results.append(check_agent_reply())
     ok = all(results)
