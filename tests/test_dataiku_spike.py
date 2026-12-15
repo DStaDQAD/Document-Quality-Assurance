@@ -304,3 +304,42 @@ def test_prepare_hands_the_sertifikat_folder_to_the_bridge(monkeypatch, tmp_path
     setup_env.prepare()
 
     assert setup_env.os.environ[neon_bridge.EXTRA_CA] == str(tmp_path / "bi.cer")
+
+
+def test_import_riwayat_adds_only_the_checks_dataiku_lacks(monkeypatch, tmp_path):
+    import datetime
+
+    from sqlalchemy import create_engine
+
+    import check_history
+    from dataiku_spike import import_riwayat
+
+    def row(i, account):
+        return {"id": f"id-{i}", "created_at": datetime.datetime(2026, 12, i, tzinfo=datetime.timezone.utc),
+                "filename": f"lap{i}.docx", "file_kind": "docx", "checker_name": "Ivan", "publication": "sulni",
+                "mode": "excel", "excel_files": "[]", "reference_files": "[]", "n_facts": i, "n_match": i,
+                "n_mismatch": 0, "n_unverified": 0, "n_typos": 0, "n_charts": 0, "duration_s": 1.0,
+                "tokens_in": 0, "tokens_out": 0, "result_gz": b"x", "account": account}
+
+    render = create_engine(f"sqlite:///{(tmp_path / 'render.db').as_posix()}")
+    check_history._metadata.create_all(render, tables=[check_history.checks, check_history.translation_checks])
+    with render.begin() as conn:
+        conn.execute(check_history.checks.insert(), [row(1, "DSta_DSSR"), row(2, None), row(3, "admin")])
+    render.dispose()
+
+    monkeypatch.setenv("HISTORY_DATABASE_URL", f"sqlite:///{(tmp_path / 'riwayat.db').as_posix()}")
+    check_history.reset_engine()
+    try:
+        with check_history._get_engine().begin() as conn:
+            conn.execute(check_history.checks.insert(), [row(2, None)])  # already on Dataiku
+
+        first = import_riwayat.merge(tmp_path / "render.db")
+        again = import_riwayat.merge(tmp_path / "render.db")
+
+        with check_history._get_engine().connect() as conn:
+            saved = {r.id: r.account for r in conn.execute(check_history.checks.select())}
+    finally:
+        check_history.reset_engine()
+    assert first == {"checks": (2, 1), "translation_checks": (0, 0)}
+    assert again == {"checks": (0, 3), "translation_checks": (0, 0)}
+    assert saved == {"id-1": "DSta_DSSR", "id-2": None, "id-3": "admin"}

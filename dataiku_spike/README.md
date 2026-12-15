@@ -133,6 +133,18 @@ login aplikasi hanya muncul kalau `APP_USERNAME` dan `APP_PASSWORD` diisi (langk
    `riwayat.db` lama tidak ikut pindah. Hasil pemeriksaan dari Dataiku ikut tersimpan di Neon
    (di luar jaringan BI), sama seperti hasil dari Render.
 
+8. **Salin Riwayat Render ke Dataiku (satu arah).** Selama langkah 7 belum jalan, Riwayat Render
+   bisa disalin ke `riwayat.db` Dataiku. Di laptop pengembangan:
+   `python tools/export_riwayat.py riwayat_render.db` (membaca Neon, tidak mengubahnya). Upload
+   file itu ke managed folder `riwayat`, lalu dari notebook:
+   ```python
+   from dataiku_spike.import_riwayat import main
+   main("riwayat_render.db")
+   ```
+   Yang ditambahkan hanya pemeriksaan yang belum ada di Dataiku; tidak ada yang diubah atau dihapus,
+   jadi ekspor yang lebih baru bisa diimpor lagi kapan saja. Pemeriksaan dari Dataiku tidak
+   dikirim ke Render. `HISTORY_DATABASE_URL` tidak boleh ada di setting Dataiku saat impor.
+
 Setelah Reset all from HEAD, backend perlu di-restart supaya kode baru terpakai.
 
 Sudah dicoba di Dataiku BI (Desember 2026): pemeriksaan lewat webapp berhasil dan tersimpan di
