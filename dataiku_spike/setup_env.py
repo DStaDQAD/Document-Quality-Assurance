@@ -103,6 +103,8 @@ def prepare(history_folder: Optional[str] = None) -> List[str]:
             os.environ[name] = value
             loaded.append(name)
     os.environ.setdefault("LLM_PROVIDER", "copilot")
+    # Riwayat > Impor for the main account: Render's exported history comes in here.
+    os.environ.setdefault("HISTORY_IMPORT", "1")
     # No login unless Dataiku set one. Empty, not unset: load_dotenv() in the app never overrides
     # a variable that exists.
     for name in ("APP_USERNAME", "APP_PASSWORD"):
