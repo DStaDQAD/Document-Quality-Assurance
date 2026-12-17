@@ -50,6 +50,54 @@ def lines_of(narrative_text: str) -> List[Line]:
     return out
 
 
+# A paragraph a page break cuts in two: the Indonesian report runs longer, so its pages break at
+# other places than the English ones, and NPI Tw III-2026 paired half a paragraph with a whole one
+# ("32,4 and 21,5 only in EN" on page 11, "only in ID" on page 12). The page's other text between
+# the two halves (table notes, chart labels, the next page's header and captions; UB Agustus 2026
+# puts three captions before "dan 15,7% (yoy) ...") keeps the model from pairing them as one group,
+# so code joins them first. Short lines and captions are stepped over on both sides; the last
+# paragraph of a page that stops mid-sentence takes the next page's first paragraph when that one
+# starts in lower case, which a paragraph of its own never does.
+_PARAGRAPH_MIN_WORDS = 8    # a shorter line (a title, a header, a chart label) is not a paragraph
+_CAPTION = re.compile(r"^(?:Grafik|Tabel|Gambar|Diagram|Lampiran|Keterangan|Catatan|Sumber|Graph|Table|"
+                      r"Chart|Figure|Appendix|Notes?|Source)\b", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"[.!?:;\]\"'”’]$")
+_CONTINUES = re.compile(r"^[a-z(]")
+
+
+def _is_paragraph(line: Line) -> bool:
+    """Eight words at least, not a caption, and a third of its words in lower case: a sentence, not
+    a chart legend ("Loans Consumer Loans Working Capital Loans Investment Loans", UB Agustus 2026)."""
+    words = line.text.split()
+    return (len(words) >= _PARAGRAPH_MIN_WORDS and not _CAPTION.match(line.text)
+            and sum(w[0].islower() for w in words) * 3 >= len(words))
+
+
+def join_page_breaks(lines: List[Line]) -> List[Line]:
+    """`lines` with each paragraph a page break cut joined back on the page it starts on."""
+    out = list(lines)
+    k = 1
+    while k < len(out):
+        before, after = out[k - 1].page, out[k].page
+        if before is None or after is None or before == after:
+            k += 1
+            continue
+        # The page's last paragraph and the next page's first, however much chart text lies between
+        # (UB Agustus 2026 English: 17 axis labels and captions).
+        cut = next((i for i in range(k - 1, -1, -1) if out[i].page != before or _is_paragraph(out[i])), None)
+        rest = next((j for j in range(k, len(out)) if out[j].page != after or _is_paragraph(out[j])), None)
+        if cut is not None and out[cut].page != before:
+            cut = None
+        if rest is not None and out[rest].page != after:
+            rest = None
+        if (cut is not None and rest is not None and not _SENTENCE_END.search(out[cut].text)
+                and _CONTINUES.match(out[rest].text)):
+            out[cut] = Line(f"{out[cut].text} {out[rest].text}", before)
+            del out[rest]
+        k += 1
+    return out
+
+
 # ── Pairing ──────────────────────────────────────────────────────────────────────────────────────
 
 class Group(BaseModel):
@@ -243,7 +291,7 @@ async def check_translation_llm(id_text: str, en_text: str, llm, *, document: st
     """The English text against the Indonesian one: lines paired by `pair_llm` (the review model:
     the plain one did not keep to its instructions on long reports), numbers checked by code,
     meaning by `llm`, titles by `heading_llm`, with the publication's terms as context."""
-    id_lines, en_lines = lines_of(id_text), lines_of(en_text)
+    id_lines, en_lines = join_page_breaks(lines_of(id_text)), join_page_breaks(lines_of(en_text))
     for lines, side in ((id_lines, "versi Indonesia"), (en_lines, "versi Inggris")):
         if not lines:
             raise ValueError(f"Tidak ada narasi yang terbaca dari dokumen {side}. Unggah versi Word (.docx) "

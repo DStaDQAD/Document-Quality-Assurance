@@ -215,15 +215,50 @@ def align(id_paras: List[str], en_paras: List[str]) -> List[Pair]:
     return _pairs([(i, j) for i, j, _ in _links(id_paras, en_paras)], id_paras, en_paras)
 
 
-def _only(tokens: List[Tuple[float, str]], other: Counter) -> List[str]:
+# A whole number one side writes as a word: ID "10 (sepuluh) negara" against EN "ten major
+# countries" (NPI Tw III-2026). Only used to forgive a number missing on the other side, never to
+# add one, so "salah satu" / "one of" cannot make a finding.
+_NUMBER_WORDS = {
+    "id": ["nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan",
+           "sepuluh", "sebelas", "dua belas", "tiga belas", "empat belas", "lima belas", "enam belas",
+           "tujuh belas", "delapan belas", "sembilan belas", "dua puluh"],
+    "en": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+           "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+           "nineteen", "twenty"],
+}
+
+
+def _written_as_word(value: float, text: str, lang: Lang) -> bool:
+    words = _NUMBER_WORDS[lang]
+    if value != int(value) or not 0 <= value < len(words):
+        return False
+    return re.search(r"(?<![\w-])" + words[int(value)] + r"(?![\w-])", text, re.IGNORECASE) is not None
+
+
+def _only(tokens: List[Tuple[float, str]], other: Counter, other_text: str = "",
+          other_lang: Optional[Lang] = None) -> List[Tuple[str, bool]]:
+    """(token, surplus) for each token the other side does not match one for one; surplus: the other
+    side does print the value, only fewer times. A number the other side writes as a word matches."""
     left = Counter(other)
     out = []
     for value, token in tokens:
         if left[value]:
             left[value] -= 1
+        elif other_lang and _written_as_word(value, other_text, other_lang):
+            continue
         else:
-            out.append(token)
+            out.append((token, other[value] > 0))
     return out
+
+
+def _unmatched(mine: List[Tuple[str, bool]], theirs: List[Tuple[str, bool]]) -> List[str]:
+    """A value printed more often on one side is a difference only when the other side has a number
+    of its own left over: UB Agustus 2026 prints 5,8 twice in ID where EN has 5.8 and 4.0 (one 5,8
+    became 4.0). With nothing left over on the other side it is a repeat, not a translation slip:
+    NPI Tw III-2026 says "16,3% ... 17,6%" twice in one Indonesian paragraph, and a PDF text layer
+    can hold an English line twice."""
+    other_has_own = any(not surplus for _, surplus in theirs)
+    return [token for token, surplus in mine if not surplus or other_has_own]
 
 
 def number_finding(pair: Pair) -> Optional[TranslationFinding]:
@@ -238,8 +273,9 @@ def number_finding(pair: Pair) -> Optional[TranslationFinding]:
         return TranslationFinding(kind="angka", explanation=explanation,
                                   only_id=tokens if side == "ID" else [], only_en=tokens if side == "EN" else [])
     id_tokens, en_tokens = _tokens(pair.id_text, "id"), _tokens(pair.en_text, "en")
-    only_id = _only(id_tokens, Counter(v for v, _ in en_tokens))
-    only_en = _only(en_tokens, Counter(v for v, _ in id_tokens))
+    left_id = _only(id_tokens, Counter(v for v, _ in en_tokens), pair.en_text, "en")
+    left_en = _only(en_tokens, Counter(v for v, _ in id_tokens), pair.id_text, "id")
+    only_id, only_en = _unmatched(left_id, left_en), _unmatched(left_en, left_id)
     wrong_format = _id_format_in_en(pair.en_text)
     if not only_id and not only_en and not wrong_format:
         return None

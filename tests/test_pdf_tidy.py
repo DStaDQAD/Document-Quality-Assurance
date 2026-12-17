@@ -133,3 +133,15 @@ def test_at_most_four_pages_are_with_the_model_at_once():
     asyncio.run(tidy_text(text, _Slow()))
 
     assert running["most"] == pdf_tidy.MAX_AT_ONCE == 4
+
+
+def test_a_page_run_together_into_one_block_is_not_used(monkeypatch):
+    """UB Agustus 2026 page 5: captions, a table and three paragraphs came back as one block, which hid
+    a paragraph from Cek Terjemahan. The page keeps its own lines there."""
+    monkeypatch.setattr(pdf_tidy, "MAX_PARAGRAPH_WORDS", 16)
+    page = ("Grafik 6. Suku Bunga\nTabel 8. Kredit UMKM\n"
+            "Suku bunga simpanan naik menjadi 5,1% dan 5,8%\ndibandingkan bulan sebelumnya 5,0% dan 5,8%.")
+    run_together = " ".join(page.split())
+    assert lock(page, run_together) == page
+    tidy = "Grafik 6. Suku Bunga\n\nTabel 8. Kredit UMKM\n\n" + " ".join(page.split("\n", 2)[2].split())
+    assert lock(page, tidy).splitlines()[-1] == " ".join(page.split("\n", 2)[2].split())

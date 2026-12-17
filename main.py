@@ -1326,6 +1326,53 @@ async def _document_text(data: bytes, filename: str) -> str:
     return await extract_narrative_text(data, vision_llm, text_llm=tidy_llm)
 
 
+async def _run_translation_check(id_bytes: bytes, en_bytes: bytes, id_name: str, en_name: str, *,
+                                 document: str, checker_name: str, publication: str, account: Optional[str],
+                                 emit=None) -> TranslationCheckResponse:
+    """One Cek Terjemahan, saved to Riwayat. emit(event) is told each stage as it starts and ends;
+    a failure is a ValueError or the model's own error, for the caller to report."""
+    def stage(name: str, status: str) -> None:
+        if emit is not None:
+            emit({"type": "stage", "stage": name, "status": status})
+
+    started = time.monotonic()
+    stage("id", "running")
+    id_text = await _document_text(id_bytes, id_name)
+    stage("id", "done")
+    stage("en", "running")
+    en_text = await _document_text(en_bytes, en_name)
+    stage("en", "done")
+    stage("compare", "running")
+    # The review model pairs, compares and reads the titles: on UB plants it caught 10/10
+    # (the plain model 9/10), and on NPI and SKDU it kept to the pairing instructions the plain
+    # model broke (2026-11-05). The publication's terms come from its notes file.
+    review = get_review_llm()
+    report = await check_translation_llm(id_text, en_text, review, document=document,
+                                         id_filename=id_name, en_filename=en_name,
+                                         id_is_word=is_word_document(id_bytes),
+                                         en_is_word=is_word_document(en_bytes),
+                                         heading_llm=review, pair_llm=review, publication=publication)
+    stage("compare", "done")
+    report.duration_s = round(time.monotonic() - started, 1)
+    summary = TranslationCheckSummary(
+        document=document, id_filename=id_name, en_filename=en_name, checker_name=checker_name,
+        account=account or None, publication=publication, n_number=report.n_number, n_meaning=report.n_meaning,
+        n_unchecked=report.n_unchecked, duration_s=report.duration_s)
+    try:
+        report.history_id = await asyncio.to_thread(
+            check_history.save_translation_check, summary, report.model_dump(mode="json"))
+    except Exception:
+        logger.warning("Saving the translation check to the history failed", exc_info=True)
+    return report
+
+
+async def _translation_uploads(id_file: UploadFile, en_file: UploadFile, document: str):
+    if document not in _TRANSLATION_DOCUMENTS:
+        raise HTTPException(status_code=422, detail="document harus 'siaran_pers' atau 'laporan'.")
+    id_bytes, en_bytes = await id_file.read(), await en_file.read()
+    return id_bytes, en_bytes, id_file.filename or "indonesia.docx", en_file.filename or "inggris.docx"
+
+
 @app.post("/api/check-translation", response_model=TranslationCheckResponse)
 async def check_translation_endpoint(
     id_file: UploadFile = File(..., description="The Indonesian version (.docx or .pdf)."),
@@ -1340,39 +1387,78 @@ async def check_translation_endpoint(
     flagged; which side is wrong is the reviewer's call.
 
     document: "siaran_pers" or "laporan". checker_name, publication: stored with the check in
-    Riwayat (GET /api/translation-history). A failed save leaves history_id null.
+    Riwayat (GET /api/translation-history). A failed save leaves history_id null. A long PDF pair
+    can outlast the proxy's wait (504 on Render): the app uses /api/check-translation-stream.
     """
-    if document not in _TRANSLATION_DOCUMENTS:
-        raise HTTPException(status_code=422, detail="document harus 'siaran_pers' atau 'laporan'.")
-    id_bytes, en_bytes = await id_file.read(), await en_file.read()
-    id_name, en_name = id_file.filename or "indonesia.docx", en_file.filename or "inggris.docx"
-    started = time.monotonic()
+    id_bytes, en_bytes, id_name, en_name = await _translation_uploads(id_file, en_file, document)
     try:
-        id_text = await _document_text(id_bytes, id_name)
-        en_text = await _document_text(en_bytes, en_name)
-        # The review model pairs, compares and reads the titles: on UB plants it caught 10/10
-        # (the plain model 9/10), and on NPI and SKDU it kept to the pairing instructions the plain
-        # model broke (2026-11-05). The publication's terms come from its notes file.
-        review = get_review_llm()
-        report = await check_translation_llm(id_text, en_text, review, document=document,
-                                             id_filename=id_name, en_filename=en_name,
-                                             id_is_word=is_word_document(id_bytes),
-                                             en_is_word=is_word_document(en_bytes),
-                                             heading_llm=review, pair_llm=review, publication=publication)
+        return await _run_translation_check(id_bytes, en_bytes, id_name, en_name, document=document,
+                                            checker_name=checker_name, publication=publication,
+                                            account=_account_of(request))
     except Exception as exc:
         logger.exception("Translation check failed")
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    report.duration_s = round(time.monotonic() - started, 1)
-    summary = TranslationCheckSummary(
-        document=document, id_filename=id_name, en_filename=en_name, checker_name=checker_name,
-        account=_account_of(request) or None, publication=publication, n_number=report.n_number, n_meaning=report.n_meaning,
-        n_unchecked=report.n_unchecked, duration_s=report.duration_s)
-    try:
-        report.history_id = await asyncio.to_thread(
-            check_history.save_translation_check, summary, report.model_dump(mode="json"))
-    except Exception:
-        logger.warning("Saving the translation check to the history failed", exc_info=True)
-    return report
+
+
+TRANSLATION_HEARTBEAT_S = 15.0
+
+
+@app.post("/api/check-translation-stream")
+async def check_translation_stream_endpoint(
+    id_file: UploadFile = File(..., description="The Indonesian version (.docx or .pdf)."),
+    en_file: UploadFile = File(..., description="The English version (.docx or .pdf)."),
+    document: str = "laporan",
+    checker_name: str = "",
+    publication: str = "",
+    request: Request = None,
+) -> StreamingResponse:
+    """Same as /api/check-translation, as NDJSON lines while it runs, so a pair of long PDFs
+    (NPI Tw III-2026: about 10 minutes with the tidy step) no longer ends in a 504 from Render's
+    proxy while the check finishes unseen. Lines:
+        {"type": "stage", "stage": "id" | "en" | "compare", "status": "running" | "done"}
+        {"type": "ping"}                      # every TRANSLATION_HEARTBEAT_S with nothing else
+        {"type": "result", "data": {...}}     # the TranslationCheckResponse
+        {"type": "error", "detail": "..."}
+    """
+    id_bytes, en_bytes, id_name, en_name = await _translation_uploads(id_file, en_file, document)
+    account = _account_of(request)
+
+    async def event_stream() -> AsyncIterator[str]:
+        queue: asyncio.Queue = asyncio.Queue()
+        done = object()
+
+        async def run() -> TranslationCheckResponse:
+            try:
+                return await _run_translation_check(
+                    id_bytes, en_bytes, id_name, en_name, document=document, checker_name=checker_name,
+                    publication=publication, account=account, emit=queue.put_nowait)
+            finally:
+                queue.put_nowait(done)
+
+        task = asyncio.create_task(run())
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=TRANSLATION_HEARTBEAT_S)
+                except asyncio.TimeoutError:
+                    yield json.dumps({"type": "ping"}) + "\n"
+                    continue
+                if event is done:
+                    break
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+            try:
+                payload = {"type": "result", "data": (await task).model_dump(mode="json")}
+            except Exception as exc:
+                logger.exception("Translation check (stream) failed")
+                payload = {"type": "error", "detail": str(exc)}
+            yield json.dumps(payload, ensure_ascii=False) + "\n"
+        finally:
+            # A reader who has gone (Batalkan, a closed tab) stops the model calls too.
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(event_stream(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/translation-history", response_model=TranslationHistoryListResponse)

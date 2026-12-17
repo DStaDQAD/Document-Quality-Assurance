@@ -373,3 +373,20 @@ def test_the_report_pairs_with_the_stretch_answer():
         id_filename="id.docx", en_filename="en.docx"))
     assert report.pairs[1].id_text is None and report.pairs[2].en_text == STRETCH_EN[2]
     assert report.n_meaning == 1  # only the English note stands alone
+
+
+def test_a_number_one_side_writes_as_a_word_is_not_a_difference():
+    """NPI Tw III-2026: "10 (sepuluh) negara" against "ten major destination countries"."""
+    assert number_finding(Pair(0, "ekspor ke 10 (sepuluh) negara tujuan tumbuh 13,6%",
+                               "exports to ten major destination countries grew 13.6%")) is None
+    assert number_finding(Pair(0, "tiga sektor menyumbang 56,5%", "the 3 sectors accounted for 56.5%")) is None
+    # The word only forgives; a number truly missing is still one.
+    assert number_finding(Pair(0, "BERDASARKAN 10 KOMODITAS EKSPOR", "EXPORT COMMODITIES BY DESTINATION")).only_id == ["10"]
+
+
+def test_a_number_printed_more_often_on_one_side_is_not_a_difference():
+    """NPI Tw III-2026 repeats 16,3 and 17,6 in one Indonesian paragraph; a text layer can hold a line twice."""
+    assert number_finding(Pair(0, "melambat menjadi 16,3% dari 17,6%. Selain itu, melambat menjadi 16,3% dari 17,6%",
+                               "moderated to 16.3% from 17.6%")) is None
+    f = number_finding(Pair(0, "naik 2,5% lalu 2,5% lagi", "rose 3.5%"))
+    assert f.only_id == ["2,5", "2,5"] and f.only_en == ["3.5"]
