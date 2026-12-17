@@ -28,6 +28,11 @@ logger = logging.getLogger("fact-checker")
 
 MAX_AT_ONCE = 4                   # pages with the model at once
 MIN_PAGE_CHARS = 200              # a page with less text (a chart page, a cover) is not sent
+# An answer "paragraph" longer than this is a page run together, not a paragraph: UB Agustus 2026
+# page 5 came back (2026-12-17, DeepSeek) as one 279-word block of three captions, a table and three
+# paragraphs, which hid the planted 5,8/4,0 sentence from Cek Terjemahan. The page's own lines are
+# used there instead. The longest real paragraphs seen are about 90 words (NPI Tw III-2026).
+MAX_PARAGRAPH_WORDS = 200
 
 TIDY_PROMPT = """Berikut teks satu halaman laporan Bank Indonesia yang diambil dari lapisan teks PDF. Teks
 ini bisa rusak: kata atau angka terbelah oleh spasi ("Ju li", "Rp10. 448 ,1", "202 6"), spasi
@@ -64,7 +69,8 @@ def lock(page: str, answer: str) -> str:
     aside), and the page's own text everywhere else, in the page's order.
 
     A paragraph whose letters are not in the page (a digit, a minus sign or a word changed) is not
-    used; text the model left out or dropped (a footnote, a page number) comes back from the page
+    used, nor one over MAX_PARAGRAPH_WORDS (a page run together); text the model left out or
+    dropped (a footnote, a page number) comes back from the page
     in its place. Every letter and digit of the page comes out exactly once."""
     original = _letters(page)
     where = [i for i, ch in enumerate(page) if not ch.isspace()]   # page index of each letter
@@ -72,7 +78,7 @@ def lock(page: str, answer: str) -> str:
     pieces = []                                                    # (first letter, text)
     for paragraph in (" ".join(p.split()) for p in re.split(r"\n\s*\n", answer.strip())):
         letters = _letters(paragraph)
-        if not letters:
+        if not letters or len(paragraph.split()) > MAX_PARAGRAPH_WORDS:
             continue
         start = original.find(letters)
         while start >= 0 and any(covered[start:start + len(letters)]):

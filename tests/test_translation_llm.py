@@ -202,3 +202,36 @@ def test_a_long_report_is_paired_in_windows_that_cover_every_line():
 def test_a_document_with_no_text_is_an_error_not_a_clean_result():
     with pytest.raises(ValueError, match="versi Inggris"):
         _check(_llm(), en_doc="[== Halaman 1 ==]\n")
+
+
+def _lines(*pages):
+    return [tl.Line(text, n) for n, page in enumerate(pages, start=1) for text in page]
+
+
+def test_a_paragraph_cut_by_a_page_break_is_joined_back():
+    """NPI Tw III-2026 page 11/12: the paragraph stops at "Penurunan", the page's table notes follow,
+    and page 12 goes on "tersebut terutama ..." after its page number."""
+    lines = tl.join_page_breaks(_lines(
+        ["Kinerja ekspor bijih logam mengalami penurunan pada triwulan III 2026 sebesar 23,9%. Penurunan",
+         "*angka sementara ** angka sangat sementara", "Data berdasarkan HS 2017"],
+        ["6", "tersebut terutama dipengaruhi oleh ekspor riil yang terkontraksi 32,4%.", "Ekspor kimia organik tumbuh."]))
+    assert [(l.text[-40:], l.page) for l in lines] == [
+        ("dipengaruhi oleh ekspor riil yang terkontraksi 32,4%."[-40:], 1),
+        ("*angka sementara ** angka sangat sementara"[-40:], 1),
+        ("Data berdasarkan HS 2017", 1), ("6", 2), ("Ekspor kimia organik tumbuh.", 2)]
+    assert lines[0].text.startswith("Kinerja ekspor") and "Penurunan tersebut terutama" in lines[0].text
+
+
+def test_a_page_ending_in_a_full_sentence_or_a_new_paragraph_is_left_alone():
+    ended = _lines(["Ekspor gas pada triwulan III 2026 tercatat sebesar 1,7 miliar dolar AS dan meningkat."],
+                   ["sebagian besar dari LNG yang meningkat tajam pada triwulan ini."])
+    assert tl.join_page_breaks(ended) == ended
+    capital = _lines(["Ekspor gas pada triwulan III 2026 tercatat sebesar 1,7 miliar dolar AS di tengah"],
+                     ["Neraca Jasa", "Di sisi ekspor, penerimaan jasa perjalanan naik."])
+    assert tl.join_page_breaks(capital) == capital
+    chart_label = _lines(["Ekspor gas pada triwulan III 2026 tercatat sebesar 1,7 miliar dolar AS di tengah"],
+                         ["y.o.y q.t.q", "Di sisi ekspor, penerimaan jasa perjalanan naik."])
+    assert tl.join_page_breaks(chart_label) == chart_label
+    word = [tl.Line("Ekspor gas pada triwulan III 2026 tercatat sebesar 1,7 miliar dolar AS di tengah", None),
+            tl.Line("penurunan ekspor gas alam yang cukup dalam.", None)]
+    assert tl.join_page_breaks(word) == word

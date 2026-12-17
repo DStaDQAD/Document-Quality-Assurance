@@ -118,3 +118,50 @@ def test_a_pdf_is_read_with_the_tidy_model_and_a_word_file_is_not(monkeypatch):
     seen.clear()
     asyncio.run(main._document_text(ID_DOCX, "laporan.docx"))
     assert seen == {}
+
+
+def _ndjson(response):
+    import json
+    return [json.loads(line) for line in response.text.splitlines() if line.strip()]
+
+
+@patch("main.get_review_llm")
+@patch("main.check_translation_llm", new_callable=AsyncMock)
+def test_the_stream_sends_each_stage_then_the_saved_report(mock_check, mock_llm):
+    mock_check.return_value = _report()
+
+    response = client.post("/api/check-translation-stream", params={"checker_name": "Ivan", "publication": "npi"},
+                           files=_files())
+
+    assert response.status_code == 200 and response.headers["content-type"].startswith("application/x-ndjson")
+    events = _ndjson(response)
+    assert [(e["stage"], e["status"]) for e in events if e["type"] == "stage"] == [
+        ("id", "running"), ("id", "done"), ("en", "running"), ("en", "done"), ("compare", "running"), ("compare", "done")]
+    assert events[-1]["type"] == "result" and events[-1]["data"]["history_id"]
+    items, _, _ = check_history.list_translation_checks()
+    assert [(i.checker_name, i.publication) for i in items] == [("Ivan", "npi")]
+
+
+@patch("main.get_review_llm")
+@patch("main.check_translation_llm", new_callable=AsyncMock)
+def test_the_stream_pings_while_a_long_check_runs_and_reports_a_failure(mock_check, mock_llm, monkeypatch):
+    import asyncio
+
+    async def slow_then_fail(*args, **kwargs):
+        await asyncio.sleep(0.25)
+        raise ValueError("model gagal")
+
+    mock_check.side_effect = slow_then_fail
+    monkeypatch.setattr(main, "TRANSLATION_HEARTBEAT_S", 0.05)
+
+    events = _ndjson(client.post("/api/check-translation-stream", files=_files()))
+
+    assert any(e["type"] == "ping" for e in events)
+    assert events[-1] == {"type": "error", "detail": "model gagal"}
+
+
+def test_the_stream_sits_behind_the_login_gate_and_checks_the_document_kind(monkeypatch):
+    assert client.post("/api/check-translation-stream", params={"document": "tabel"}, files=_files()).status_code == 422
+    monkeypatch.setenv("APP_USERNAME", "user@example.com")
+    monkeypatch.setenv("APP_PASSWORD", "s3cret*#")
+    assert TestClient(main.app).post("/api/check-translation-stream", files=_files()).status_code == 401

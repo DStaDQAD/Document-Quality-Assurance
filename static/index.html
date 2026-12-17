@@ -1494,7 +1494,7 @@ body.auth-locked .app {
     </div>
 
     <!-- Panel: Cek Terjemahan. The English version of a document against its Indonesian one
-         (POST /api/check-translation, one request per document pair). -->
+         (POST /api/check-translation-stream, one request per document pair, progress as NDJSON). -->
     <div class="panel" id="panel-translation">
       <div class="tr-container" id="tr-container">
         <div class="card tr-form">
@@ -3806,19 +3806,38 @@ body.auth-locked .app {
     </section>`;
   }
 
-  async function postTranslation(document_, idFile, enFile) {
+  // The stream keeps the connection busy while a long PDF pair is read (about 10 minutes for NPI):
+  // a plain request sent nothing back that long, and Render answered 504 while the check finished.
+  const TRANSLATION_STAGES = [["id", "Membaca versi Indonesia"], ["en", "Membaca versi Inggris"],
+                              ["compare", "Memasangkan dan membandingkan paragraf"]];
+
+  async function postTranslation(document_, idFile, enFile, slot) {
     const form = new FormData();
     form.append("id_file", idFile);
     form.append("en_file", enFile);
     const params = new URLSearchParams({ document: document_, checker_name: listedChecker(trCheckerEl.value),
                                          publication: trPublication.value || "" });
-    const res = await fetch(`api/check-translation?${params}`, { method: "POST", body: form });
-    if (!res.ok) {
-      let detail = `Server membalas ${res.status}.`;
-      try { detail = (await res.json()).detail || detail; } catch (_) {}
-      throw new Error(detail);
+    slot.innerHTML = renderProgressShell(TRANSLATION_STAGES);
+    slot.querySelector(".progress-title").textContent = `Memeriksa ${TRANSLATION_DOCUMENTS[document_]}`;
+    const elapsedEl = slot.querySelector(".progress-elapsed");
+    const startedAt = Date.now();
+    const ticker = setInterval(() => {
+      elapsedEl.textContent = `${Math.round((Date.now() - startedAt) / 1000)}s`;
+    }, 1000);
+    let result = null;
+    let failure = null;
+    try {
+      await streamNdjson(`api/check-translation-stream?${params}`, { method: "POST", body: form }, (ev) => {
+        if (ev.type === "stage") updateProgressStage(slot, ev);
+        else if (ev.type === "result") result = ev.data;
+        else if (ev.type === "error") failure = ev.detail;
+      });
+    } finally {
+      clearInterval(ticker);
     }
-    return res.json();
+    if (failure) throw new Error(failure);
+    if (!result) throw new Error("Koneksi terputus sebelum hasil diterima. Hasilnya mungkin tetap tersimpan: lihat Riwayat › Terjemahan.");
+    return result;
   }
 
   document.getElementById("tr-run").addEventListener("click", async () => {
@@ -3844,10 +3863,9 @@ body.auth-locked .app {
     try {
       for (const job of jobs) {
         const slot = document.createElement("div");
-        slot.innerHTML = `<p class="muted-text">Memeriksa ${TRANSLATION_DOCUMENTS[job.doc]}…</p>`;
         resultEl.appendChild(slot);
         try {
-          slot.innerHTML = renderTranslationReport(await postTranslation(job.doc, job.id, job.en), trPublication.value);
+          slot.innerHTML = renderTranslationReport(await postTranslation(job.doc, job.id, job.en, slot), trPublication.value);
         } catch (err) {
           slot.innerHTML = `<div class="error-banner">${escapeHtml(TRANSLATION_DOCUMENTS[job.doc])}: ${escapeHtml(err.message)}</div>`;
         }
