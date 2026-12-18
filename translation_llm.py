@@ -4,9 +4,12 @@
    heading, a page number or a table of contents is.
 2. The model pairs the lines of the report's text (paragraphs and titles) and leaves the rest out,
    window by window: a long report goes in parts of about CHUNK_CHARS Indonesian characters, each
-   with the English lines around the same place.
-3. The model compares each pair's meaning (paragraphs) or substance (titles). Code only checks
-   that each number of a pair is printed on both sides.
+   with the English lines around the same place. A paragraph a page break cut, with notes or chart
+   text between its pieces, is joined by the model too, the other language showing where it goes
+   on (a code rule for this, 2026-12-17, took a footnote for the cut paragraph on NPI Tw III-2026).
+   The model only points at lines; their text is copied from the document, never rewritten.
+3. The model compares each pair's meaning (paragraphs) or substance (titles, numbers included).
+   Code only checks that each number of a paragraph is printed on both sides.
 """
 import asyncio
 import bisect
@@ -50,59 +53,11 @@ def lines_of(narrative_text: str) -> List[Line]:
     return out
 
 
-# A paragraph a page break cuts in two: the Indonesian report runs longer, so its pages break at
-# other places than the English ones, and NPI Tw III-2026 paired half a paragraph with a whole one
-# ("32,4 and 21,5 only in EN" on page 11, "only in ID" on page 12). The page's other text between
-# the two halves (table notes, chart labels, the next page's header and captions; UB Agustus 2026
-# puts three captions before "dan 15,7% (yoy) ...") keeps the model from pairing them as one group,
-# so code joins them first. Short lines and captions are stepped over on both sides; the last
-# paragraph of a page that stops mid-sentence takes the next page's first paragraph when that one
-# starts in lower case, which a paragraph of its own never does.
-_PARAGRAPH_MIN_WORDS = 8    # a shorter line (a title, a header, a chart label) is not a paragraph
-_CAPTION = re.compile(r"^(?:Grafik|Tabel|Gambar|Diagram|Lampiran|Keterangan|Catatan|Sumber|Graph|Table|"
-                      r"Chart|Figure|Appendix|Notes?|Source)\b", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"[.!?:;\]\"'”’]$")
-_CONTINUES = re.compile(r"^[a-z(]")
-
-
-def _is_paragraph(line: Line) -> bool:
-    """Eight words at least, not a caption, and a third of its words in lower case: a sentence, not
-    a chart legend ("Loans Consumer Loans Working Capital Loans Investment Loans", UB Agustus 2026)."""
-    words = line.text.split()
-    return (len(words) >= _PARAGRAPH_MIN_WORDS and not _CAPTION.match(line.text)
-            and sum(w[0].islower() for w in words) * 3 >= len(words))
-
-
-def join_page_breaks(lines: List[Line]) -> List[Line]:
-    """`lines` with each paragraph a page break cut joined back on the page it starts on."""
-    out = list(lines)
-    k = 1
-    while k < len(out):
-        before, after = out[k - 1].page, out[k].page
-        if before is None or after is None or before == after:
-            k += 1
-            continue
-        # The page's last paragraph and the next page's first, however much chart text lies between
-        # (UB Agustus 2026 English: 17 axis labels and captions).
-        cut = next((i for i in range(k - 1, -1, -1) if out[i].page != before or _is_paragraph(out[i])), None)
-        rest = next((j for j in range(k, len(out)) if out[j].page != after or _is_paragraph(out[j])), None)
-        if cut is not None and out[cut].page != before:
-            cut = None
-        if rest is not None and out[rest].page != after:
-            rest = None
-        if (cut is not None and rest is not None and not _SENTENCE_END.search(out[cut].text)
-                and _CONTINUES.match(out[rest].text)):
-            out[cut] = Line(f"{out[cut].text} {out[rest].text}", before)
-            del out[rest]
-        k += 1
-    return out
-
-
 # ── Pairing ──────────────────────────────────────────────────────────────────────────────────────
 
 class Group(BaseModel):
-    id_lines: List[int] = Field(description="The I numbers of the Indonesian line(s), consecutive")
-    en_lines: List[int] = Field(description="The E numbers of the English line(s) that translate them, consecutive")
+    id_lines: List[int] = Field(description="The I numbers of the Indonesian line(s), in order")
+    en_lines: List[int] = Field(description="The E numbers of the English line(s) that translate them, in order")
     kind: Literal["paragraph", "heading"] = Field(description="heading for a section, chart or table title")
 
 
@@ -118,7 +73,7 @@ class WindowPairs(BaseModel):
 
 PAIR_PROMPT = """You align an Indonesian statistical publication (Bank Indonesia) with its English version, which is meant to be a direct translation. You get a run of numbered Indonesian lines (I…) and a run of numbered English lines (E…) covering the same part of the document; the English run starts a little earlier and ends a little later.
 
-Pair each Indonesian line of the report's text with the English line or lines that translate it. The report's text is its narrative paragraphs, section titles, chart and table titles, notes under tables and source lines. A paragraph or title split over several lines on one side is one group of consecutive lines. Leave out what is not the report's text: cover and contact details, the table of contents and the lists of tables and charts with their page numbers, page numbers, a stand-alone label such as "Grafik 1" or "Chart 1", running headers and footers.
+Pair each Indonesian line of the report's text with the English line or lines that translate it. The report's text is its narrative paragraphs, section titles, chart and table titles, notes under tables and source lines. A paragraph or title split over several lines on one side is one group. A page break can cut a paragraph in two with other lines between the pieces (a table's notes, a chart's labels, the next page's header and captions): the paragraph ends mid-sentence and goes on, in lower case, a few lines further. Put both pieces in one group and leave the lines between them out of it; the other version, where the paragraph is often whole, shows which piece continues which. A note or footnote ("* angka sementara", "2) ...") is never the continuation of a paragraph. Leave out what is not the report's text: cover and contact details, the table of contents and the lists of tables and charts with their page numbers, page numbers, a stand-alone label such as "Grafik 1", "Chart 1", "Catatan:" or "Keterangan:" with nothing after it, running headers and footers.
 
 The two versions follow the same order, except that a paragraph may sit on the other side of a chart or table. A translation can carry a wrong number, period or direction and still be the counterpart: pair on what the text is about. kind is heading for a title, paragraph otherwise.
 
@@ -254,7 +209,9 @@ For each difference give the PAIR number, the exact differing fragment of each t
 
 HEADING_PAIRS_PROMPT = """You compare titles of an Indonesian statistical publication (Bank Indonesia) with their English counterparts: section, sector, chart and table titles. Each PAIR holds one Indonesian title (ID) and its English counterpart (EN).
 
-Report a pair ONLY when the two differ in substance: a different sector, industry, component, indicator, instrument or region; an item of a named list dropped, added or replaced ("Pengadaan Listrik dan Gas" against "Electricity Supply" drops gas); a different period or direction.
+Report a pair ONLY when the two differ in substance: a different sector, industry, component, indicator, instrument or region; an item of a named list dropped, added or replaced ("Pengadaan Listrik dan Gas" against "Electricity Supply" drops gas); a different period or direction; a number of the title's content missing or different on one side ("10 Komoditas Utama" against "Main Commodities").
+
+Also not a difference: a chart, table or appendix number ("Grafik 2", "Chart 2", "Tabel 3") one side prints and the other leaves out or places elsewhere, and a footnote mark stuck to a word ("Origin2" against "Asal 2").
 
 Also not a difference: a title naming its part more broadly or more narrowly than its counterpart; generic words such as Lapangan Usaha, LU, Sektor, Sector, Growth.
 {not_a_difference}
@@ -291,7 +248,7 @@ async def check_translation_llm(id_text: str, en_text: str, llm, *, document: st
     """The English text against the Indonesian one: lines paired by `pair_llm` (the review model:
     the plain one did not keep to its instructions on long reports), numbers checked by code,
     meaning by `llm`, titles by `heading_llm`, with the publication's terms as context."""
-    id_lines, en_lines = join_page_breaks(lines_of(id_text)), join_page_breaks(lines_of(en_text))
+    id_lines, en_lines = lines_of(id_text), lines_of(en_text)
     for lines, side in ((id_lines, "versi Indonesia"), (en_lines, "versi Inggris")):
         if not lines:
             raise ValueError(f"Tidak ada narasi yang terbaca dari dokumen {side}. Unggah versi Word (.docx) "
@@ -327,7 +284,9 @@ async def check_translation_llm(id_text: str, en_text: str, llm, *, document: st
         if key not in seen:
             seen.add(key)
             first.append(pair)
-            finding = number_finding(pair)
+            # A title's numbers are judged by the heading model with its meaning: a chart number
+            # ("Chart 2" against "Transaksi Berjalan", NPI Tw III-2026) is a label, "10 Komoditas" is not.
+            finding = number_finding(pair) if items[pair.index].kind == "paragraph" else None
             if finding is not None:
                 out[pair.index].findings.append(finding)
     kinds = {n: item.kind for n, item in enumerate(items)}

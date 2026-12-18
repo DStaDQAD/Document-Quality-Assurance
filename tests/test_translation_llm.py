@@ -204,34 +204,38 @@ def test_a_document_with_no_text_is_an_error_not_a_clean_result():
         _check(_llm(), en_doc="[== Halaman 1 ==]\n")
 
 
-def _lines(*pages):
-    return [tl.Line(text, n) for n, page in enumerate(pages, start=1) for text in page]
+
+def test_a_paragraph_the_model_joins_across_a_page_break_is_one_pair():
+    """NPI Tw III-2026: a page break cut an Indonesian paragraph, the table notes lie between the two
+    pieces; the model groups both pieces (lines that are not consecutive) with the whole English one."""
+    id_doc = "\n".join(["[== Halaman 11 ==]", "Ekspor bijih logam turun 23,9%. Penurunan <p>",
+                        "*angka sementara <n>", "[== Halaman 12 ==]", "tersebut karena ekspor riil turun 32,4%. <q>"])
+    en_doc = "\n".join(["[== Halaman 11 ==]", "Ore exports fell 23.9%, driven by real exports down 32.4%. <p>",
+                        "*provisional figures <n>"])
+
+    def pairing(prompt_value):
+        return WindowPairs(pairs=[Group(id_lines=[1, 3], en_lines=[1], kind="paragraph"),
+                                  Group(id_lines=[2], en_lines=[2], kind="paragraph")])
+
+    report = asyncio.run(check_translation_llm(id_doc, en_doc, _llm(pairing=pairing), document="laporan",
+                                               id_filename="id.pdf", en_filename="en.pdf"))
+    joined = report.pairs[0]
+    assert joined.id_text.startswith("Ekspor bijih logam") and "tersebut karena" in joined.id_text
+    assert joined.id_page == 11 and joined.findings == []
+    assert report.n_number == 0
 
 
-def test_a_paragraph_cut_by_a_page_break_is_joined_back():
-    """NPI Tw III-2026 page 11/12: the paragraph stops at "Penurunan", the page's table notes follow,
-    and page 12 goes on "tersebut terutama ..." after its page number."""
-    lines = tl.join_page_breaks(_lines(
-        ["Kinerja ekspor bijih logam mengalami penurunan pada triwulan III 2026 sebesar 23,9%. Penurunan",
-         "*angka sementara ** angka sangat sementara", "Data berdasarkan HS 2017"],
-        ["6", "tersebut terutama dipengaruhi oleh ekspor riil yang terkontraksi 32,4%.", "Ekspor kimia organik tumbuh."]))
-    assert [(l.text[-40:], l.page) for l in lines] == [
-        ("dipengaruhi oleh ekspor riil yang terkontraksi 32,4%."[-40:], 1),
-        ("*angka sementara ** angka sangat sementara"[-40:], 1),
-        ("Data berdasarkan HS 2017", 1), ("6", 2), ("Ekspor kimia organik tumbuh.", 2)]
-    assert lines[0].text.startswith("Kinerja ekspor") and "Penurunan tersebut terutama" in lines[0].text
+def test_a_title_is_left_to_the_heading_model_not_the_number_check():
+    """NPI Tw III-2026: "Chart 2 Current Account" against "Transaksi Berjalan" is a chart number, not a
+    figure; whether a title's number matters is the heading model's call."""
+    def pairing(prompt_value):
+        return WindowPairs(pairs=[Group(id_lines=[1], en_lines=[1], kind="heading")])
+
+    report = asyncio.run(check_translation_llm("Transaksi Berjalan", "Chart 2 Current Account", _llm(pairing=pairing),
+                                               document="laporan", id_filename="id.pdf", en_filename="en.pdf"))
+    assert report.n_number == 0 and report.pairs[0].findings == []
 
 
-def test_a_page_ending_in_a_full_sentence_or_a_new_paragraph_is_left_alone():
-    ended = _lines(["Ekspor gas pada triwulan III 2026 tercatat sebesar 1,7 miliar dolar AS dan meningkat."],
-                   ["sebagian besar dari LNG yang meningkat tajam pada triwulan ini."])
-    assert tl.join_page_breaks(ended) == ended
-    capital = _lines(["Ekspor gas pada triwulan III 2026 tercatat sebesar 1,7 miliar dolar AS di tengah"],
-                     ["Neraca Jasa", "Di sisi ekspor, penerimaan jasa perjalanan naik."])
-    assert tl.join_page_breaks(capital) == capital
-    chart_label = _lines(["Ekspor gas pada triwulan III 2026 tercatat sebesar 1,7 miliar dolar AS di tengah"],
-                         ["y.o.y q.t.q", "Di sisi ekspor, penerimaan jasa perjalanan naik."])
-    assert tl.join_page_breaks(chart_label) == chart_label
-    word = [tl.Line("Ekspor gas pada triwulan III 2026 tercatat sebesar 1,7 miliar dolar AS di tengah", None),
-            tl.Line("penurunan ekspor gas alam yang cukup dalam.", None)]
-    assert tl.join_page_breaks(word) == word
+def test_the_pairing_prompt_lets_a_cut_paragraph_skip_lines_and_skips_empty_labels():
+    assert "Put both pieces in one group" in tl.PAIR_PROMPT and '"Catatan:"' in tl.PAIR_PROMPT
+    assert '"Chart 2"' in tl.HEADING_PAIRS_PROMPT
